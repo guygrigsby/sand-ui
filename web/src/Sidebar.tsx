@@ -37,7 +37,6 @@ export default function Sidebar({ board, scoped, todo, place, connected, onGo, o
                   <Icon view={v.id} />
                   <span className="nav-label">{v.label}</span>
                   {b && <span className={`badge ${b.tone ?? ''}`} aria-label={b.label}>{b.n}</span>}
-                  <kbd aria-hidden="true">{v.key}</kbd>
                 </button>
               </li>
             )

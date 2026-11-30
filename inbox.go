@@ -27,7 +27,7 @@ import (
 type Ticket struct {
 	Key         string `json:"key"`
 	Summary     string `json:"summary"`
-	Description string `json:"description"`
+	Description string `json:"description,omitempty"`
 }
 
 // ParseTickets reads a Jira CSV the way sand's ParseTicketsCSV does, so the page refuses what
@@ -148,11 +148,12 @@ func parseRows(b []byte) (int64, []row, error) {
 
 // InboxFile is one CSV in a repo's inbox, where it is in the Mac's hands.
 type InboxFile struct {
-	Owner string `json:"owner"`
-	Repo  string `json:"repo"`
-	Name  string `json:"name"`
-	State string `json:"state"`           // waiting, done or rejected
-	Error string `json:"error,omitempty"` // sand's words, for a rejected one
+	Owner   string   `json:"owner"`
+	Repo    string   `json:"repo"`
+	Name    string   `json:"name"`
+	State   string   `json:"state"`           // waiting, done or rejected
+	Error   string   `json:"error,omitempty"` // sand's words, for a rejected one
+	Tickets []Ticket `json:"tickets"`         // key and summary of each, so they stay in sight once added
 }
 
 // Inbox lists every CSV in every repo's inbox, newest first.
@@ -170,6 +171,14 @@ func Inbox(root string) []InboxFile {
 			if state == "rejected" {
 				if b, ok := readTail(rt, p+".error", recordLimit); ok {
 					f.Error = strings.TrimSpace(string(b))
+				}
+			}
+			// A file over the upload limit was not written by the page, and is read as holding none.
+			if b, ok := readTail(rt, p, uploadLimit); ok {
+				if tickets, err := ParseTickets(bytes.NewReader(b)); err == nil {
+					for _, t := range tickets {
+						f.Tickets = append(f.Tickets, Ticket{Key: t.Key, Summary: t.Summary})
+					}
 				}
 			}
 			out = append(out, f)

@@ -127,6 +127,9 @@ export default function Upload({ repos, inbox, repo: scope }: { repos: string[];
                   <span className="mono">{f.name}</span>
                 </span>
                 <span className={f.error ? 'error' : 'muted'}>{f.error || meaning[f.state]}</span>
+                {f.tickets && f.tickets.length > 0 && (
+                  <ul className="held">{f.tickets.map(t => <li key={t.key}><span className="key">{t.key}</span> {t.summary}</li>)}</ul>
+                )}
               </li>
             ))}</ul>
             {mine.length > 12 && <p className="muted">and {mine.length - 12} older</p>}

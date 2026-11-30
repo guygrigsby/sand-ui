@@ -186,6 +186,11 @@ func TestUpload(t *testing.T) {
 	if len(got) != 2 || got[0].State != "waiting" || got[1].State != "rejected" || got[1].Error != "CSV row 3: bad key" {
 		t.Errorf("inbox = %+v", got)
 	}
+	// A file in the inbox says which tickets it holds, so they stay visible once added; one that
+	// does not parse holds none.
+	if len(got[0].Tickets) != 1 || got[0].Tickets[0] != (Ticket{Key: "PLAT-1", Summary: "Do it"}) || got[1].Tickets != nil {
+		t.Errorf("inbox tickets = %+v / %+v", got[0].Tickets, got[1].Tickets)
+	}
 }
 
 func must[T any](v T, err error) T {

@@ -10,8 +10,8 @@ export type Assignment = {
   description: string; prTitle?: string; publication?: { pr: number; url: string }
   withdrawal?: { reason: string; withdrawnAt: string }; state: string; lastRun?: string; activity: string
 }
-export type InboxFile = { owner: string; repo: string; name: string; state: string; error?: string }
-export type Ticket = { key: string; summary: string; description: string }
+export type InboxFile = { owner: string; repo: string; name: string; state: string; error?: string; tickets: Ticket[] | null }
+export type Ticket = { key: string; summary: string; description?: string }
 export type Board = { runs: Run[]; assignments: Assignment[]; inbox: InboxFile[]; repos: string[] }
 export type LogLine = { kind: string; text: string }
 

@@ -116,6 +116,7 @@ export function AgentsView({ board, loaded, query, filter, onFilter, selected, l
   if (!loaded) return <p className="empty">Reading the sands…</p>
   return (
     <>
+      <Inbound inbox={board.inbox} query={query} />
       <div className="tabs" role="tablist" aria-label="Agents by state">
         {agentFilters.map(f => (
           <button key={f.id} type="button" role="tab" className="tab" aria-selected={filter === f.id} onClick={() => onFilter(f.id)}>
@@ -126,12 +127,34 @@ export function AgentsView({ board, loaded, query, filter, onFilter, selected, l
       {board.assignments.length === 0 ? (
         <div className="empty">
           <p>No agents yet. An agent appears here once the Mac assigns it a ticket.</p>
-          <p>Send a Jira CSV from Tickets, or on the Mac run <Command text="sand new tickets.csv" /></p>
+          {board.inbox.some(f => f.state === 'waiting' && f.tickets?.length)
+            ? <p>The tickets waiting in the inbox above become agents once the Mac takes them.</p>
+            : <p>Add a Jira CSV from Tickets, or on the Mac run <Command text="sand new tickets.csv" /></p>}
         </div>
       ) : shown.length === 0 ? (
         <p className="empty">No agents match. <button type="button" className="quiet" onClick={() => onFilter('all')}>Show all agents</button></p>
       ) : <Lamps agents={shown} lastRun={lastRun} selected={selected} onOpen={onOpen} />}
     </>
+  )
+}
+
+// Inbound is every ticket in a waiting inbox CSV: added on this page, not yet assigned to an
+// agent, and so in no other list until the Mac takes it.
+function Inbound({ inbox, query }: { inbox: Board['inbox']; query: string }) {
+  const waiting = inbox.filter(f => f.state === 'waiting').flatMap(f => (f.tickets ?? []).map(t => ({ ...t, repo: `${f.owner}/${f.repo}`, file: f.name })))
+  const shown = waiting.filter(t => matches(query, t.key, t.summary, t.repo))
+  if (shown.length === 0) return null
+  const repos = [...new Set(shown.map(t => t.repo))]
+  return (
+    <section className="inbound" aria-labelledby="inbound">
+      <div className="panel-head">
+        <h2 id="inbound">Waiting in the inbox <span className="n">{shown.length}</span></h2>
+      </div>
+      <p className="muted">Added here, not yet given to an agent. In {repos.length === 1 ? `your checkout of ${repos[0]}` : 'each repo\'s checkout'} on the Mac run <Command text="sand new --inbox" /> to assign them.</p>
+      <ul className="held">{shown.map(t => (
+        <li key={`${t.repo}/${t.key}/${t.file}`}><span className="key">{t.key}</span> {t.summary} <span className="muted">· {t.repo}</span></li>
+      ))}</ul>
+    </section>
   )
 }
 
