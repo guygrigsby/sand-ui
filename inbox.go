@@ -2,7 +2,7 @@ package main
 
 // The inbox is where a Jira CSV uploaded on the page waits for the Mac: sand new runs there,
 // because the box has no sand, no gh and no way to reach the Mac. Nothing is sent anywhere: the
-// Mac has to come and get it, by hand until sand's inbox sensor exists. The page writes
+// Mac comes and gets it with sand new --inbox, which lists the tickets and asks before any start. The page writes
 // <owner>/<repo>/inbox/<UTC yyyymmdd-hhmmss>-<name>.csv byte for byte, through a .tmp and a
 // rename so the Mac never reads half a file. The Mac moves what it took to inbox/done/, and what
 // it could not parse to inbox/rejected/ with <name>.error beside it. Shape agreed with sand.
@@ -16,7 +16,6 @@ import (
 	"io/fs"
 	"os"
 	"path"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"sort"
@@ -152,7 +151,6 @@ type InboxFile struct {
 	Owner string `json:"owner"`
 	Repo  string `json:"repo"`
 	Name  string `json:"name"`
-	Path  string `json:"path"`            // where it is on the box, for the Mac to fetch it from
 	State string `json:"state"`           // waiting, done or rejected
 	Error string `json:"error,omitempty"` // sand's words, for a rejected one
 }
@@ -168,7 +166,7 @@ func Inbox(root string) []InboxFile {
 	for state, pat := range map[string]string{"waiting": "inbox/*.csv", "done": "inbox/done/*.csv", "rejected": "inbox/rejected/*.csv"} {
 		for _, p := range glob(rt, pat) {
 			parts := strings.Split(p, "/")
-			f := InboxFile{Owner: parts[0], Repo: parts[1], Name: path.Base(p), Path: filepath.Join(root, p), State: state}
+			f := InboxFile{Owner: parts[0], Repo: parts[1], Name: path.Base(p), State: state}
 			if state == "rejected" {
 				if b, ok := readTail(rt, p+".error", recordLimit); ok {
 					f.Error = strings.TrimSpace(string(b))

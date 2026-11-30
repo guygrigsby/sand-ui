@@ -317,3 +317,5 @@ input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--brass); cu
 tr.unpicked td:not(.pick) { opacity: 0.45; }
 .picked-count { margin-right: auto; font-size: 13px; }
 .primary:disabled { cursor: not-allowed; }
+.take { display: grid; gap: 8px; padding: 12px 14px; margin-bottom: 14px; border: 1px solid var(--line); border-radius: 10px; background: rgb(42 46 68 / 0.3); }
+.take p { margin: 0; font-size: 14px; }

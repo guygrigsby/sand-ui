@@ -10,18 +10,10 @@ when the unit is gone.
 It writes one thing. A Jira CSV dropped on the Tickets page is checked against the same rules
 `sand new` applies and shown ticket by ticket, each with a checkbox. Adding it writes
 `<owner>/<repo>/inbox/<UTC time>-<name>.csv` on the box: the header and the picked rows, each byte
-for byte as uploaded, or the whole file when every ticket is picked. Nothing is sent anywhere.
-The box cannot reach the Mac, so the Mac has to fetch the file, and the page gives the command for
-it beside each waiting file, to run in that repo's checkout on the Mac:
-
-    f=$(mktemp -d)/<file> && scp "$(sand config get host)":<path on the box> "$f" && sand new "$f"
-
-`sand new` lists the CSV's tickets and asks before it assigns any. Nothing moves a CSV started
-this way out of the inbox, so it stays listed as waiting.
-
-sand's design has a Mac sensor that takes the inbox over ssh and asks before it starts anything;
-it is not built yet. When it is, it moves a CSV to `inbox/done/`, or to `inbox/rejected/` with an
-`.error` beside it, and the page shows which.
+for byte as uploaded, or the whole file when every ticket is picked. Nothing is sent anywhere. The box cannot reach the Mac, so the Mac takes the inbox: in that repo's
+checkout there, `sand new --inbox` lists each waiting CSV's tickets, asks, assigns the ones you
+confirm, and moves the file to `inbox/done/`, or to `inbox/rejected/` with an `.error` beside it
+when you decline it or it does not parse. The page shows which.
 
     make install        # builds, installs, starts a systemd --user unit with linger,
                         # and puts it on the tailnet with tailscale serve

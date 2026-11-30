@@ -7,8 +7,10 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
+	"time"
 )
 
 func writeFile(t *testing.T, p, body string) {
@@ -184,10 +186,6 @@ func TestUpload(t *testing.T) {
 	if len(got) != 2 || got[0].State != "waiting" || got[1].State != "rejected" || got[1].Error != "CSV row 3: bad key" {
 		t.Errorf("inbox = %+v", got)
 	}
-	// The Mac fetches a waiting CSV by its path on the box, so the page has to say it whole.
-	if want := filepath.Join(inbox, got[0].Name); got[0].Path != want {
-		t.Errorf("path = %q, want %q", got[0].Path, want)
-	}
 }
 
 func must[T any](v T, err error) T {
@@ -231,5 +229,17 @@ func TestPickTickets(t *testing.T) {
 	}
 	if all, _, err := PickTickets([]byte(csv), nil); err != nil || string(all) != csv {
 		t.Errorf("no keys should keep the file whole: %v", err)
+	}
+}
+
+// sand new --inbox takes only files named like this, and skips the rest with a warning, so every
+// name the page stores has to match it whatever the operator's file was called.
+func TestInboxNameIsOneSandTakes(t *testing.T) {
+	sandTakes := regexp.MustCompile(`\A[A-Za-z0-9][A-Za-z0-9._-]*\.csv\z`) // sand's tickets.go, inboxName
+	at := time.Date(2026, 11, 30, 23, 39, 0, 0, time.UTC)
+	for _, upload := range []string{"Sprint 42 (final).csv", "../../etc/passwd", `C:\Users\guy\Jira ✓.CSV`, ".csv", "....csv", "", "-x.csv", strings.Repeat("é", 200) + ".csv"} {
+		if n := inboxName(at, upload); !sandTakes.MatchString(n) {
+			t.Errorf("%q stored as %q, which sand new --inbox skips", upload, n)
+		}
 	}
 }

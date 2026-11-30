@@ -3,20 +3,14 @@ import type { InboxFile, Ticket } from './types'
 import { Command } from './ui'
 
 const meaning: Record<string, string> = {
-  waiting: 'In the inbox on this box. Nothing on the Mac reads the inbox yet, so start it from your checkout of the repo on the Mac; sand new lists its tickets and asks first. It stays listed here as waiting after that, until sand takes inbox files itself.',
+  waiting: 'Waiting for the Mac.',
   done: 'Taken by the Mac. Its tickets are assigned.',
   rejected: '',
 }
 
-// fetchAndStart is what the Mac runs to take a CSV from the box and start its tickets. The box
-// cannot reach the Mac, so the Mac fetches; sand's own ssh alias for the box names it. Into a
-// temporary directory, so the checkout it runs in does not collect untracked CSVs.
-const fetchAndStart = (f: InboxFile) =>
-  `f=$(mktemp -d)/${f.name} && scp "$(sand config get host)":${f.path} "$f" && sand new "$f"`
-
 // Upload puts a Jira CSV in a repo's inbox on the box. A file is checked the moment it is chosen,
 // against the rules sand new applies, so what is shown is what the Mac will read. It sends
-// nothing anywhere: the Mac has to fetch it.
+// nothing anywhere: the box cannot reach the Mac, so the Mac takes the inbox with sand new --inbox.
 export default function Upload({ repos, inbox, repo: scope }: { repos: string[]; inbox: InboxFile[]; repo: string | null }) {
   const [repo, setRepo] = useState('')
   const [file, setFile] = useState<File | null>(null)
@@ -52,7 +46,7 @@ export default function Upload({ repos, inbox, repo: scope }: { repos: string[];
       // Every ticket picked sends the file untouched; fewer sends only those rows.
       const keys = picked.size === tickets.length ? undefined : tickets.filter(t => picked.has(t.key)).map(t => t.key)
       const res = await post(file, target, false, keys)
-      setSent(`Added ${picked.size} ${picked.size === 1 ? 'ticket' : 'tickets'} to the ${target} inbox as ${res.file}. Start ${picked.size === 1 ? "it" : "them"} from the Mac with the command beside it.`)
+      setSent(`Added ${picked.size} ${picked.size === 1 ? 'ticket' : 'tickets'} to the ${target} inbox as ${res.file}. Start ${picked.size === 1 ? "it" : "them"} from the Mac with sand new --inbox.`)
       setFile(null); setTickets(null)
     } catch (e) { setError((e as Error).message) } finally { setBusy(false) }
   }
@@ -118,7 +112,13 @@ export default function Upload({ repos, inbox, repo: scope }: { repos: string[];
       </section>
       <section className="upload inbox" aria-labelledby="inbox">
         <h2 id="inbox">Inbox for {target || 'this box'}</h2>
-        {mine.length === 0 ? <p className="muted">Nothing sent to this repo yet. A CSV you send waits here until the Mac takes it.</p> : (
+        {mine.some(f => f.state === 'waiting') && (
+          <div className="take">
+            <p>To start what is waiting, run this in your checkout of {target} on the Mac. It lists each file's tickets and asks before it assigns any.</p>
+            <Command text="sand new --inbox" where="Mac" />
+          </div>
+        )}
+        {mine.length === 0 ? <p className="muted">Nothing added to this repo yet. A CSV you add waits here until the Mac takes it.</p> : (
           <div>
             <ul>{mine.slice(0, 12).map(f => (
               <li key={f.state + f.name}>
@@ -127,7 +127,6 @@ export default function Upload({ repos, inbox, repo: scope }: { repos: string[];
                   <span className="mono">{f.name}</span>
                 </span>
                 <span className={f.error ? 'error' : 'muted'}>{f.error || meaning[f.state]}</span>
-                {f.state === 'waiting' && <Command text={fetchAndStart(f)} where="Mac" />}
               </li>
             ))}</ul>
             {mine.length > 12 && <p className="muted">and {mine.length - 12} older</p>}
