@@ -2,7 +2,7 @@
 Description=sand-ui: the agent runs sand started on this box
 
 [Service]
-ExecStart=@BIN@
+ExecStart=@BIN@ @ARGS@
 Restart=on-failure
 RestartSec=2
 

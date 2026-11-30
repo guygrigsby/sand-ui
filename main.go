@@ -33,6 +33,7 @@ func main() {
 	home, _ := os.UserHomeDir()
 	addr := flag.String("addr", "127.0.0.1:7345", "listen address; the logs hold whatever the agents read, so keep it private")
 	hosts := flag.String("host", "", "comma-separated names besides localhost and IP addresses the page may be reached by, such as the box's tailnet name")
+	login := flag.String("login", "", "comma-separated Tailscale logins allowed in; when set, only requests through tailscale serve from these get an answer")
 	root := flag.String("root", filepath.Join(home, ".sand"), "sand's remote_dir on this box")
 	flag.Parse()
 
@@ -50,7 +51,7 @@ func main() {
 	handler := http.NewCrossOriginProtection().Handler(routes(*root, changes, web))
 	srv := &http.Server{
 		Addr:              *addr,
-		Handler:           allowedHosts(handler, strings.Split(*hosts, ",")...),
+		Handler:           allowedHosts(allowedLogins(handler, list(*login)...), list(*hosts)...),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	log.Fatal(srv.ListenAndServe())
@@ -70,6 +71,24 @@ func allowedHosts(next http.Handler, names ...string) http.Handler {
 		h = strings.TrimSuffix(strings.TrimPrefix(h, "["), "]")
 		if h != "localhost" && net.ParseIP(h) == nil && !slices.Contains(names, h) {
 			http.Error(w, "sand-ui does not answer to "+h+"; name it with -host", http.StatusForbidden)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// allowedLogins refuses any request that does not carry one of logins as its
+// Tailscale-User-Login, the header tailscale serve sets to the caller's identity and strips from
+// what the caller sent. Exposed on a shared tailnet, the Host check alone would let everyone the
+// ACLs allow read every agent's log and queue tickets. With no logins it lets everything through,
+// for a page reached only on localhost.
+func allowedLogins(next http.Handler, logins ...string) http.Handler {
+	if len(logins) == 0 {
+		return next
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !slices.Contains(logins, r.Header.Get("Tailscale-User-Login")) {
+			http.Error(w, "sand-ui is not yours to read", http.StatusForbidden)
 			return
 		}
 		next.ServeHTTP(w, r)
@@ -157,6 +176,17 @@ func routes(root string, changes *Changes, web fs.FS) *http.ServeMux {
 	})
 	mux.Handle("GET /", http.FileServerFS(web))
 	return mux
+}
+
+// list splits a comma-separated flag, with no empty entries.
+func list(flag string) []string {
+	var out []string
+	for v := range strings.SplitSeq(flag, ",") {
+		if v = strings.TrimSpace(v); v != "" {
+			out = append(out, v)
+		}
+	}
+	return out
 }
 
 func writeJSON(w http.ResponseWriter, v any) {

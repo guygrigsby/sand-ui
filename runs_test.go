@@ -158,3 +158,40 @@ func TestRenderLogLongLine(t *testing.T) {
 		t.Fatalf("got %d lines, first %q, last %q", len(got), got[0].Text, got[len(got)-1].Text)
 	}
 }
+
+func TestEmptyHostRefused(t *testing.T) {
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("GET", "/api/board", nil)
+	req.Host = ""
+	allowedHosts(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}), list("")...).ServeHTTP(rec, req)
+	if rec.Code != 403 {
+		t.Errorf("empty Host with no -host: %d, want 403", rec.Code)
+	}
+}
+
+func TestAllowedLogins(t *testing.T) {
+	ok := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {})
+	for _, c := range []struct {
+		login string
+		code  int
+	}{
+		{"guy@tailscale.com", 200},
+		{"someone@tailscale.com", 403},
+		{"", 403}, // no header: not through tailscale serve, or a tagged node
+	} {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest("GET", "/api/board", nil)
+		if c.login != "" {
+			req.Header.Set("Tailscale-User-Login", c.login)
+		}
+		allowedLogins(ok, "guy@tailscale.com").ServeHTTP(rec, req)
+		if rec.Code != c.code {
+			t.Errorf("login %q: %d, want %d", c.login, rec.Code, c.code)
+		}
+	}
+	rec := httptest.NewRecorder()
+	allowedLogins(ok).ServeHTTP(rec, httptest.NewRequest("GET", "/api/board", nil))
+	if rec.Code != 200 {
+		t.Errorf("no -login: %d, want 200", rec.Code)
+	}
+}

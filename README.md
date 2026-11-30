@@ -13,10 +13,16 @@ It writes one thing. A Jira CSV uploaded on the page is checked against the same
 `inbox/done/`, or `inbox/rejected/` with an `.error` beside it, and the page shows which. The Mac
 half is sand's, and not built yet: until it is, a CSV waits in the inbox.
 
-    make install        # builds, installs, starts a systemd --user unit with linger
-    ssh -L 7345:localhost:7345 box    # then http://localhost:7345 on the Mac
+    make install        # builds, installs, starts a systemd --user unit with linger,
+                        # and puts it on the tailnet with tailscale serve
+    make redeploy       # the same, then restarts the unit onto the new binary
 
-It listens on `127.0.0.1:7345` because a log holds whatever the agent read. `-addr` moves it,
+Then open `https://<box>.<tailnet>.ts.net`. `tailscale serve` gives it HTTPS on the tailnet only,
+and sand-ui answers only the Tailscale logins given with `-login`, read from the header serve
+sets and a caller cannot forge through it. `make install` takes the box's tailnet name and your
+login from tailscaled; `TS_HOST=` and `TS_LOGIN=` override them, both empty for localhost only.
+
+It listens on `127.0.0.1:7345`, behind serve, because a log holds whatever the agent read. `-addr` moves it,
 and answers only to `localhost` and IP addresses unless `-host` names more (the box's tailnet
 name, say), so a rebound DNS name cannot reach it on any address.
 `-root` points it at a different sand `remote_dir`. Updates come from file events (fsnotify),
