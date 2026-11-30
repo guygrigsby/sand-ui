@@ -3,14 +3,16 @@ import type { InboxFile, Ticket } from './types'
 import { Command } from './ui'
 
 const meaning: Record<string, string> = {
-  waiting: 'In the inbox on this box. Nothing on the Mac reads the inbox yet, so start it from your checkout of the repo on the Mac:',
+  waiting: 'In the inbox on this box. Nothing on the Mac reads the inbox yet, so start it from your checkout of the repo on the Mac; sand new lists its tickets and asks first. It stays listed here as waiting after that, until sand takes inbox files itself.',
   done: 'Taken by the Mac. Its tickets are assigned.',
   rejected: '',
 }
 
 // fetchAndStart is what the Mac runs to take a CSV from the box and start its tickets. The box
-// cannot reach the Mac, so the Mac fetches; sand's own ssh alias for the box names it.
-const fetchAndStart = (f: InboxFile) => `scp "$(sand config get host)":${f.path} . && sand new ${f.name}`
+// cannot reach the Mac, so the Mac fetches; sand's own ssh alias for the box names it. Into a
+// temporary directory, so the checkout it runs in does not collect untracked CSVs.
+const fetchAndStart = (f: InboxFile) =>
+  `f=$(mktemp -d)/${f.name} && scp "$(sand config get host)":${f.path} "$f" && sand new "$f"`
 
 // Upload puts a Jira CSV in a repo's inbox on the box. A file is checked the moment it is chosen,
 // against the rules sand new applies, so what is shown is what the Mac will read. It sends
