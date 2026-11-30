@@ -3,20 +3,20 @@ import { age, assignmentStatus, cap, isQuiet } from './status'
 import type { Assignment, LogLine, Run } from './types'
 import { Command } from './ui'
 
-// Drawer shows one agent or one run beside the page: its log first, then what to do, then the
-// record behind it. It is a dialog: Escape or the scrim closes it, and focus returns to the card
-// or row that opened it.
-export default function Drawer({ assignment, run, log, onClose }: {
-  assignment?: Assignment; run?: Run; log: LogLine[]; onClose: () => void
+// Drawer shows one agent or one run: its log first, then what to do, then the record behind it.
+// On a wide screen it is docked beside the list, the way an inspector is, and leaves focus where
+// it is so j and k keep walking the list. On a narrow one it covers the page as a dialog, takes
+// focus, and gives it back to the card or row that opened it when it closes.
+export default function Drawer({ assignment, run, log, onClose, docked }: {
+  assignment?: Assignment; run?: Run; log: LogLine[]; onClose: () => void; docked: boolean
 }) {
   const close = useRef<HTMLButtonElement>(null)
   useEffect(() => {
+    if (docked) return
     const opener = document.activeElement as HTMLElement | null
     close.current?.focus()
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
-    addEventListener('keydown', onKey)
-    return () => { removeEventListener('keydown', onKey); opener?.focus() }
-  }, [onClose])
+    return () => opener?.focus()
+  }, [docked])
 
   const status = assignment ? assignmentStatus(assignment, run) : undefined
   const title = assignment ? cap(assignment.agent) : run ? `${cap(run.kind)} run` : ''
@@ -24,8 +24,9 @@ export default function Drawer({ assignment, run, log, onClose }: {
   const label = status?.label ?? (run ? cap(run.state) : '')
 
   return (
-    <div className="scrim" onClick={onClose}>
-      <aside className="drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title" onClick={e => e.stopPropagation()}>
+    <div className={docked ? 'inspector-dock' : 'scrim'} onClick={docked ? undefined : onClose}>
+      <aside className={`drawer ${docked ? 'docked' : ''}`} role={docked ? 'complementary' : 'dialog'} aria-modal={docked ? undefined : true}
+        aria-labelledby="drawer-title" onClick={e => e.stopPropagation()}>
         <header className="drawer-head">
           <div>
             <h2 id="drawer-title">{title}</h2>

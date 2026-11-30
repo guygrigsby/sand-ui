@@ -1,16 +1,15 @@
 import { useState } from 'react'
 import type { InboxFile, Ticket } from './types'
-import { Arabic } from './ui'
 
 const meaning: Record<string, string> = {
   waiting: 'Waiting for the Mac. sand will show you its tickets there before any agent starts.',
   done: 'Taken by the Mac. Its tickets are assigned.',
-  rejected: 'Rejected.',
+  rejected: '',
 }
 
 // Upload puts a Jira CSV in a repo's inbox on the box. A file is checked the moment it is chosen,
 // against the rules sand new applies, so what is shown is what the Mac will read.
-export default function Upload({ repos, inbox }: { repos: string[]; inbox: InboxFile[] }) {
+export default function Upload({ repos, inbox, repo: scope }: { repos: string[]; inbox: InboxFile[]; repo: string | null }) {
   const [repo, setRepo] = useState('')
   const [file, setFile] = useState<File | null>(null)
   const [tickets, setTickets] = useState<Ticket[] | null>(null)
@@ -18,7 +17,7 @@ export default function Upload({ repos, inbox }: { repos: string[]; inbox: Inbox
   const [sent, setSent] = useState('')
   const [busy, setBusy] = useState(false)
   const [over, setOver] = useState(false)
-  const target = repo || repos[0] || ''
+  const target = repo || scope || repos[0] || ''
 
   const post = async (f: File, to: string, check: boolean) => {
     const q = new URLSearchParams({ name: f.name, ...(check ? { check: '1' } : {}) })
@@ -47,9 +46,9 @@ export default function Upload({ repos, inbox }: { repos: string[]; inbox: Inbox
   const mine = inbox.filter(f => `${f.owner}/${f.repo}` === target)
   const n = tickets?.length ?? 0
   return (
-    <section aria-labelledby="tickets">
-      <h2 id="tickets">Tickets <Arabic>المهام</Arabic></h2>
-      <div className="upload">
+    <div className="tickets">
+      <section className="upload" aria-labelledby="send">
+        <h2 id="send">Send tickets to the Mac</h2>
         {repos.length === 0 ? <p className="muted">No repos yet. A repo appears here once sand has worked in it on this box.</p> : (
           <>
             <div className="row">
@@ -92,20 +91,24 @@ export default function Upload({ repos, inbox }: { repos: string[]; inbox: Inbox
           </>
         )}
 
-        {mine.length > 0 && (
-          <div className="inbox">
-            <h3>Inbox for {target}</h3>
-            <ul>{mine.slice(0, 6).map(f => (
+      </section>
+      <section className="upload inbox" aria-labelledby="inbox">
+        <h2 id="inbox">Inbox for {target || 'this box'}</h2>
+        {mine.length === 0 ? <p className="muted">Nothing sent to this repo yet. A CSV you send waits here until the Mac takes it.</p> : (
+          <div>
+            <ul>{mine.slice(0, 12).map(f => (
               <li key={f.state + f.name}>
-                <span className={`state ${f.state}`}>{f.state === 'waiting' ? 'Waiting' : f.state === 'done' ? 'Taken' : 'Rejected'}</span>
-                <span className="mono">{f.name}</span>
-                <span className="muted">{meaning[f.state]}{f.error && <span className="error"> {f.error}</span>}</span>
+                <span className="inbox-line">
+                  <span className={`state ${f.state}`}>{f.state === 'waiting' ? 'Waiting' : f.state === 'done' ? 'Taken' : 'Rejected'}</span>
+                  <span className="mono">{f.name}</span>
+                </span>
+                <span className={f.error ? 'error' : 'muted'}>{f.error || meaning[f.state]}</span>
               </li>
             ))}</ul>
-            {mine.length > 6 && <p className="muted">and {mine.length - 6} older</p>}
+            {mine.length > 12 && <p className="muted">and {mine.length - 12} older</p>}
           </div>
         )}
-      </div>
-    </section>
+      </section>
+    </div>
   )
 }
