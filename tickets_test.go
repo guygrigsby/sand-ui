@@ -78,7 +78,7 @@ func TestParseTickets(t *testing.T) {
 		"Summary,Description\nx,y\n":          `no "issue key" column`,
 		"Issue key,Summary\nplat-1,x\n":       "row 2",
 		"Issue key,Summary\nPLAT-1,x\nP-2,\n": "row 3",
-		"Issue key,Summary\n":                 "no tickets",
+		"Issue key,Summary\n":                 "no ticket rows under the header",
 	} {
 		if _, err := ParseTickets(strings.NewReader(csv)); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q: err %v, want %q", csv, err, want)

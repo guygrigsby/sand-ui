@@ -60,7 +60,7 @@ func ParseTickets(r io.Reader) ([]Ticket, error) {
 		rec, err := rows.Read()
 		if errors.Is(err, io.EOF) {
 			if len(tickets) == 0 {
-				return nil, errors.New("the CSV has a header and no tickets")
+				return nil, errors.New("no ticket rows under the header")
 			}
 			return tickets, nil
 		}
