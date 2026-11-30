@@ -99,9 +99,8 @@ func Inbox(root string) []InboxFile {
 		return out
 	}
 	defer rt.Close()
-	for state, pat := range map[string]string{"waiting": "*/*/inbox/*.csv", "done": "*/*/inbox/done/*.csv", "rejected": "*/*/inbox/rejected/*.csv"} {
-		paths, _ := fs.Glob(rt.FS(), pat)
-		for _, p := range paths {
+	for state, pat := range map[string]string{"waiting": "inbox/*.csv", "done": "inbox/done/*.csv", "rejected": "inbox/rejected/*.csv"} {
+		for _, p := range glob(rt, pat) {
 			parts := strings.Split(p, "/")
 			f := InboxFile{Owner: parts[0], Repo: parts[1], Name: path.Base(p), State: state}
 			if state == "rejected" {
@@ -116,8 +115,9 @@ func Inbox(root string) []InboxFile {
 	return out
 }
 
-// uploadLimit is the largest CSV taken. A Jira export of a few hundred tickets is well under it.
-const uploadLimit = 10 << 20
+// uploadLimit is the largest CSV taken. A few hundred Jira tickets is well under 1 MB, and each
+// upload in flight costs many times its size to parse.
+const uploadLimit = 2 << 20
 
 var unsafeName = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
 
@@ -125,6 +125,9 @@ var unsafeName = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
 func inboxName(now time.Time, upload string) string {
 	n := strings.TrimSuffix(path.Base(strings.ReplaceAll(upload, `\`, "/")), ".csv")
 	n = strings.Trim(unsafeName.ReplaceAllString(n, "-"), ".-")
+	if len(n) > 100 { // the file system's name limit is 255 bytes
+		n = n[:100]
+	}
 	if n == "" {
 		n = "tickets"
 	}
@@ -140,13 +143,18 @@ func CommitUpload(root, owner, repo, name string, csv []byte) (string, error) {
 		return "", err
 	}
 	defer rt.Close()
+	// Lstat, not Stat: a repo or an inbox that is a link would put the CSV in another repo's
+	// inbox while the page said this one's. Repos lists only real directories for the same reason.
 	repoDir := path.Join(owner, repo)
-	if st, err := rt.Stat(repoDir); err != nil || !st.IsDir() {
+	if st, err := rt.Lstat(repoDir); err != nil || !st.IsDir() {
 		return "", fmt.Errorf("sand has no %s on this box", repoDir)
 	}
 	dir := path.Join(repoDir, "inbox")
-	if err := rt.MkdirAll(dir, 0o755); err != nil {
-		return "", err
+	if err := rt.Mkdir(dir, 0o755); err != nil && !errors.Is(err, fs.ErrExist) {
+		return "", fmt.Errorf("cannot make the %s inbox", repoDir)
+	}
+	if st, err := rt.Lstat(dir); err != nil || !st.IsDir() {
+		return "", fmt.Errorf("the %s inbox is not a directory", repoDir)
 	}
 	final := path.Join(dir, inboxName(time.Now(), name))
 	if _, err := rt.Lstat(final); err == nil {
@@ -173,17 +181,38 @@ func CommitUpload(root, owner, repo, name string, csv []byte) (string, error) {
 
 // Repos is every owner/repo directory sand has made under root, the places an upload can go.
 func Repos(root string) []string {
-	out := []string{}
 	rt, err := os.OpenRoot(root)
 	if err != nil {
-		return out
+		return []string{}
 	}
 	defer rt.Close()
+	return repoDirs(rt)
+}
+
+// repoDirs is every owner/repo under rt that is a directory and not a link to one. Everything
+// is listed per repo from these, so a repo linked to another does not show its runs, tickets
+// and inbox twice under two names.
+func repoDirs(rt *os.Root) []string {
+	out := []string{}
 	dirs, _ := fs.Glob(rt.FS(), "*/*")
 	for _, d := range dirs {
+		owner, err := rt.Lstat(path.Dir(d))
+		if err != nil || !owner.IsDir() {
+			continue
+		}
 		if st, err := rt.Lstat(d); err == nil && st.IsDir() {
 			out = append(out, d)
 		}
+	}
+	return out
+}
+
+// glob is every match of pat under each real repo directory.
+func glob(rt *os.Root, pat string) []string {
+	var out []string
+	for _, repo := range repoDirs(rt) {
+		m, _ := fs.Glob(rt.FS(), path.Join(repo, pat))
+		out = append(out, m...)
 	}
 	return out
 }

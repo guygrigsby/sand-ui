@@ -18,6 +18,9 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
+	"strings"
+	"time"
 )
 
 //go:embed all:web/dist
@@ -29,6 +32,7 @@ var segment = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._-]*$`)
 func main() {
 	home, _ := os.UserHomeDir()
 	addr := flag.String("addr", "127.0.0.1:7345", "listen address; the logs hold whatever the agents read, so keep it private")
+	hosts := flag.String("host", "", "comma-separated names besides localhost and IP addresses the page may be reached by, such as the box's tailnet name")
 	root := flag.String("root", filepath.Join(home, ".sand"), "sand's remote_dir on this box")
 	flag.Parse()
 
@@ -44,34 +48,32 @@ func main() {
 	// Cross-origin protection because the page now writes: without it any site open in the
 	// browser could POST a CSV to localhost, and the Mac would start agents on its tickets.
 	handler := http.NewCrossOriginProtection().Handler(routes(*root, changes, web))
-	log.Fatal(http.ListenAndServe(*addr, localOnly(*addr, handler)))
+	srv := &http.Server{
+		Addr:              *addr,
+		Handler:           allowedHosts(handler, strings.Split(*hosts, ",")...),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+	log.Fatal(srv.ListenAndServe())
 }
 
-// localOnly refuses, on a loopback listener, any request not addressed to a loopback name. The
-// listener alone does not keep a page on another site out: DNS rebinding points that site's
-// name at 127.0.0.1, and the browser then lets its script read the logs. A non-loopback addr
-// is the operator choosing who can reach it, so it passes as is.
-func localOnly(addr string, next http.Handler) http.Handler {
-	if !loopback(addr) {
-		return next
-	}
+// allowedHosts refuses any request whose Host is a name not given in names, wherever it
+// listens. The listener alone does not keep a page on another site out: DNS rebinding points
+// that site's name at this server, and the browser then lets its script read the logs and post
+// to the inbox as if it were this page. An IP literal or localhost cannot be rebound, so those
+// always pass; a name, such as the box's tailnet name, has to be given with -host.
+func allowedHosts(next http.Handler, names ...string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !loopback(r.Host) {
-			http.Error(w, "sand-ui answers only to localhost", http.StatusForbidden)
+		h, _, err := net.SplitHostPort(r.Host)
+		if err != nil {
+			h = r.Host
+		}
+		h = strings.TrimSuffix(strings.TrimPrefix(h, "["), "]")
+		if h != "localhost" && net.ParseIP(h) == nil && !slices.Contains(names, h) {
+			http.Error(w, "sand-ui does not answer to "+h+"; name it with -host", http.StatusForbidden)
 			return
 		}
 		next.ServeHTTP(w, r)
 	})
-}
-
-// loopback reports whether a host, with or without its port, names this machine's loopback.
-func loopback(hostport string) bool {
-	h, _, err := net.SplitHostPort(hostport)
-	if err != nil {
-		h = hostport
-	}
-	ip := net.ParseIP(h)
-	return h == "localhost" || ip != nil && ip.IsLoopback()
 }
 
 func routes(root string, changes *Changes, web fs.FS) *http.ServeMux {

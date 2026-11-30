@@ -8,7 +8,6 @@ package main
 import (
 	"bufio"
 	"bytes"
-	"io/fs"
 	"os"
 	"os/exec"
 	"path"
@@ -82,8 +81,7 @@ func Runs(root string, units map[string]string) []Run {
 		return runs
 	}
 	defer rt.Close()
-	dirs, _ := fs.Glob(rt.FS(), "*/*/runs/*/run.md")
-	for _, p := range dirs {
+	for _, p := range glob(rt, "runs/*/run.md") {
 		if r, ok := readRun(rt, path.Dir(p), units); ok {
 			runs = append(runs, r)
 		}

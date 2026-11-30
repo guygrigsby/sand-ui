@@ -85,11 +85,11 @@ not json
 	}
 }
 
-func TestLocalOnly(t *testing.T) {
+func TestAllowedHosts(t *testing.T) {
 	ok := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {})
 	for _, c := range []struct {
-		addr, host string
-		code       int
+		_, host string
+		code    int
 	}{
 		{"127.0.0.1:7345", "127.0.0.1:7345", 200},
 		{"127.0.0.1:7345", "localhost:7345", 200},
@@ -97,14 +97,17 @@ func TestLocalOnly(t *testing.T) {
 		{"127.0.0.1:7345", "evil.example:7345", 403},
 		{"127.0.0.1:7345", "evil.example", 403},
 		{"localhost:7345", "evil.example:7345", 403},
+		{"0.0.0.0:7345", "rebind.evil.example:7345", 403},
+		{"0.0.0.0:7345", "100.64.0.1:7345", 200},
 		{"100.64.0.1:7345", "box.tailnet.ts.net:7345", 200},
+		{"100.64.0.1:7345", "other.tailnet.ts.net:7345", 403},
 	} {
 		rec := httptest.NewRecorder()
 		req := httptest.NewRequest("GET", "/api/board", nil)
 		req.Host = c.host
-		localOnly(c.addr, ok).ServeHTTP(rec, req)
+		allowedHosts(ok, "box.tailnet.ts.net").ServeHTTP(rec, req)
 		if rec.Code != c.code {
-			t.Errorf("listen %s, Host %s: %d, want %d", c.addr, c.host, rec.Code, c.code)
+			t.Errorf("Host %s: %d, want %d", c.host, rec.Code, c.code)
 		}
 	}
 }

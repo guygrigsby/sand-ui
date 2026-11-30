@@ -6,7 +6,6 @@ package main
 // runs that name the ticket (sand docs/specs/tickets.md, States), never stored.
 
 import (
-	"io/fs"
 	"os"
 	"path"
 	"regexp"
@@ -62,8 +61,7 @@ func Assignments(root string, runs []Run) []Assignment {
 		return out
 	}
 	defer rt.Close()
-	paths, _ := fs.Glob(rt.FS(), "*/*/tickets/*/ticket.md")
-	for _, p := range paths {
+	for _, p := range glob(rt, "tickets/*/ticket.md") {
 		parts := strings.Split(p, "/") // owner/repo/tickets/KEY/ticket.md
 		if !ticketKey.MatchString(parts[3]) {
 			continue

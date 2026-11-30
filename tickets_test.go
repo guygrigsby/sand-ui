@@ -132,6 +132,23 @@ func TestUpload(t *testing.T) {
 		t.Error("an upload created a repo directory")
 	}
 
+	// A repo or inbox that is a link goes wherever the link does, and the page would say otherwise.
+	os.MkdirAll(filepath.Join(root, "guygrigsby", "redir"), 0o755)
+	os.Symlink("../sand/inbox", filepath.Join(root, "guygrigsby", "redir", "inbox"))
+	os.Symlink("sand", filepath.Join(root, "guygrigsby", "alias"))
+	for _, repo := range []string{"redir", "alias"} {
+		if c := post("/api/inbox/guygrigsby/"+repo+"?name=x.csv", ""); c != 409 {
+			t.Errorf("upload through a linked %s: %d, want 409", repo, c)
+		}
+	}
+	if c := post("/api/inbox/guygrigsby/sand?name="+strings.Repeat("n", 300)+".csv", ""); c != 200 {
+		t.Errorf("long name: %d, want 200", c)
+	}
+	os.RemoveAll(filepath.Join(root, "guygrigsby", "redir"))
+	for _, f := range must(filepath.Glob(filepath.Join(inbox, "*-nnnn*"))) {
+		os.Remove(f)
+	}
+
 	os.MkdirAll(filepath.Join(inbox, "rejected"), 0o755)
 	os.WriteFile(filepath.Join(inbox, "rejected", "20261130-000000-bad.csv"), nil, 0o644)
 	os.WriteFile(filepath.Join(inbox, "rejected", "20261130-000000-bad.csv.error"), []byte("CSV row 3: bad key\n"), 0o644)
@@ -139,4 +156,11 @@ func TestUpload(t *testing.T) {
 	if len(got) != 2 || got[0].State != "waiting" || got[1].State != "rejected" || got[1].Error != "CSV row 3: bad key" {
 		t.Errorf("inbox = %+v", got)
 	}
+}
+
+func must[T any](v T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return v
 }

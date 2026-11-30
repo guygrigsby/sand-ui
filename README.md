@@ -17,6 +17,8 @@ half is sand's, and not built yet: until it is, a CSV waits in the inbox.
     ssh -L 7345:localhost:7345 box    # then http://localhost:7345 on the Mac
 
 It listens on `127.0.0.1:7345` because a log holds whatever the agent read. `-addr` moves it,
+and answers only to `localhost` and IP addresses unless `-host` names more (the box's tailnet
+name, say), so a rebound DNS name cannot reach it on any address.
 `-root` points it at a different sand `remote_dir`. Updates come from file events (fsnotify),
 pushed to the page over SSE.
 
