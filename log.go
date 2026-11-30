@@ -6,11 +6,15 @@ package main
 // passes through, so a pi run or a harness error still shows.
 
 import (
-	"bufio"
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"strings"
 )
+
+// longLine is the longest line rendered. Longer is a tool result nobody reads in a browser,
+// and shown whole it would stall the page.
+const longLine = 1 << 20
 
 // LogLine is one rendered line of a run's log.
 type LogLine struct {
@@ -35,10 +39,12 @@ type agentEvent struct {
 // RenderLog turns a log's bytes into the lines worth reading.
 func RenderLog(b []byte) []LogLine {
 	var lines []LogLine
-	s := bufio.NewScanner(bytes.NewReader(b))
-	s.Buffer(make([]byte, 0, 64<<10), 8<<20) // tool results get big
-	for s.Scan() {
-		line := strings.TrimSpace(s.Text())
+	for l := range bytes.Lines(b) {
+		if len(l) > longLine {
+			lines = append(lines, LogLine{"raw", fmt.Sprintf("(a line of %d bytes, too long to show)", len(l))})
+			continue
+		}
+		line := strings.TrimSpace(string(l))
 		if line == "" {
 			continue
 		}

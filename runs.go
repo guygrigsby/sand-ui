@@ -8,11 +8,14 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"io/fs"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
+	"syscall"
 
 	"gopkg.in/yaml.v3"
 )
@@ -60,16 +63,26 @@ const (
 	stateUnknown = "unknown" // no end.md, and systemd could not be asked
 )
 
-// activityTail is how much of the end of a log is read for a run's current activity.
-const activityTail = 64 << 10
+// How much of each file is read. A run's activity needs only the end of its log, and the
+// log view the last few MB: a log is unbounded, and an agent can make one as big as it likes.
+const (
+	activityTail = 64 << 10
+	logLimit     = 4 << 20
+	recordLimit  = 1 << 20
+)
 
 // Runs reads every run under root, newest first. units is the active state of each sand unit
 // by name; nil means systemd could not be asked.
 func Runs(root string, units map[string]string) []Run {
-	dirs, _ := filepath.Glob(filepath.Join(root, "*", "*", "runs", "*", "run.md"))
-	runs := make([]Run, 0, len(dirs))
+	runs := []Run{}
+	rt, err := os.OpenRoot(root)
+	if err != nil {
+		return runs
+	}
+	defer rt.Close()
+	dirs, _ := fs.Glob(rt.FS(), "*/*/runs/*/run.md")
 	for _, p := range dirs {
-		if r, ok := readRun(filepath.Dir(p), units); ok {
+		if r, ok := readRun(rt, path.Dir(p), units); ok {
 			runs = append(runs, r)
 		}
 	}
@@ -79,9 +92,9 @@ func Runs(root string, units map[string]string) []Run {
 
 // readRun reads one run directory. A run.md that does not parse is skipped rather than shown
 // half read: sand writes it whole before the unit starts.
-func readRun(dir string, units map[string]string) (Run, bool) {
-	b, err := os.ReadFile(filepath.Join(dir, "run.md"))
-	if err != nil {
+func readRun(rt *os.Root, dir string, units map[string]string) (Run, bool) {
+	b, ok := readTail(rt, path.Join(dir, "run.md"), recordLimit)
+	if !ok {
 		return Run{}, false
 	}
 	var rec runRecord
@@ -89,13 +102,13 @@ func readRun(dir string, units map[string]string) (Run, bool) {
 	if !ok {
 		return Run{}, false
 	}
-	repoDir := filepath.Dir(filepath.Dir(dir))
+	parts := strings.Split(dir, "/") // owner/repo/runs/id, from the glob
 	r := Run{
-		ID: filepath.Base(dir), Owner: filepath.Base(filepath.Dir(repoDir)), Repo: filepath.Base(repoDir),
+		ID: parts[3], Owner: parts[0], Repo: parts[1],
 		Kind: rec.Kind, Command: rec.Command, Session: rec.Session, Unit: rec.Unit,
 		Checkout: rec.Checkout, StartedAt: rec.StartedAt, Prompt: strings.TrimSpace(string(body)),
 	}
-	if e, err := os.ReadFile(filepath.Join(dir, "end.md")); err == nil {
+	if e, ok := readTail(rt, path.Join(dir, "end.md"), recordLimit); ok {
 		var end RunEnd
 		if _, ok := frontMatter(e, &end); ok {
 			r.End = &end
@@ -105,7 +118,8 @@ func readRun(dir string, units map[string]string) (Run, bool) {
 	if r.State == stateRunning {
 		r.Branch = branch(r.Checkout)
 	}
-	if lines := RenderLog(logTail(filepath.Join(dir, "log"))); len(lines) > 0 {
+	tail, _ := readTail(rt, path.Join(dir, "log"), activityTail)
+	if lines := RenderLog(tail); len(lines) > 0 {
 		r.Activity = lines[len(lines)-1].Text
 	}
 	return r, true
@@ -140,27 +154,33 @@ func frontMatter(b []byte, v any) ([]byte, bool) {
 	return body, yaml.Unmarshal(fm, v) == nil
 }
 
-// logTail is the end of a log, from the first whole line inside its last activityTail bytes.
-func logTail(path string) []byte {
-	f, err := os.Open(path)
+// readTail reads the end of a regular file under root: all of it up to limit bytes, else from
+// the first whole line in its last limit bytes. Everything under root is written by agents, so
+// the root keeps a symlink from reading outside it, O_NONBLOCK keeps a FIFO from hanging the
+// open, and anything not a regular file is refused before it is read.
+func readTail(rt *os.Root, name string, limit int64) ([]byte, bool) {
+	f, err := rt.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
-		return nil
+		return nil, false
 	}
 	defer f.Close()
 	st, err := f.Stat()
-	if err != nil {
-		return nil
+	if err != nil || !st.Mode().IsRegular() {
+		return nil, false
 	}
-	off := max(st.Size()-activityTail, 0)
+	off := max(st.Size()-limit, 0)
 	b := make([]byte, st.Size()-off)
-	n, _ := f.ReadAt(b, off)
+	n, err := f.ReadAt(b, off)
+	if err != nil && n == 0 && len(b) > 0 {
+		return nil, false
+	}
 	b = b[:n]
 	if off > 0 {
 		if i := bytes.IndexByte(b, '\n'); i >= 0 {
 			b = b[i+1:]
 		}
 	}
-	return b
+	return b, true
 }
 
 // Units is the active state of every sand unit on this box, by unit name without .service.

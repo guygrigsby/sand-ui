@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 )
@@ -45,21 +46,26 @@ func main() {
 // name at 127.0.0.1, and the browser then lets its script read the logs. A non-loopback addr
 // is the operator choosing who can reach it, so it passes as is.
 func localOnly(addr string, next http.Handler) http.Handler {
-	host, _, err := net.SplitHostPort(addr)
-	if ip := net.ParseIP(host); err != nil || ip == nil || !ip.IsLoopback() {
+	if !loopback(addr) {
 		return next
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		h, _, err := net.SplitHostPort(r.Host)
-		if err != nil {
-			h = r.Host
-		}
-		if ip := net.ParseIP(h); h != "localhost" && (ip == nil || !ip.IsLoopback()) {
+		if !loopback(r.Host) {
 			http.Error(w, "sand-ui answers only to localhost", http.StatusForbidden)
 			return
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// loopback reports whether a host, with or without its port, names this machine's loopback.
+func loopback(hostport string) bool {
+	h, _, err := net.SplitHostPort(hostport)
+	if err != nil {
+		h = hostport
+	}
+	ip := net.ParseIP(h)
+	return h == "localhost" || ip != nil && ip.IsLoopback()
 }
 
 func routes(root string, changes *Changes, web fs.FS) *http.ServeMux {
@@ -73,12 +79,14 @@ func routes(root string, changes *Changes, web fs.FS) *http.ServeMux {
 			http.Error(w, "bad run", http.StatusBadRequest)
 			return
 		}
-		// ponytail: renders the whole log per request; serve from an offset if logs outgrow it.
-		b, err := os.ReadFile(filepath.Join(root, owner, repo, "runs", id, "log"))
-		if err != nil && !os.IsNotExist(err) {
-			http.Error(w, "cannot read log", http.StatusInternalServerError)
+		rt, err := os.OpenRoot(root)
+		if err != nil {
+			http.Error(w, "cannot read runs", http.StatusInternalServerError)
 			return
 		}
+		defer rt.Close()
+		// ponytail: re-renders the last logLimit bytes per request; serve from an offset if that gets slow.
+		b, _ := readTail(rt, path.Join(owner, repo, "runs", id, "log"), logLimit)
 		lines := RenderLog(b)
 		if lines == nil {
 			lines = []LogLine{}

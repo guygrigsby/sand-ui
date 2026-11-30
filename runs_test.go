@@ -1,11 +1,15 @@
 package main
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
+	"syscall"
 	"testing"
+	"time"
 )
 
 func writeRun(t *testing.T, root, id, unit, end, log string) {
@@ -92,6 +96,7 @@ func TestLocalOnly(t *testing.T) {
 		{"127.0.0.1:7345", "[::1]:7345", 200},
 		{"127.0.0.1:7345", "evil.example:7345", 403},
 		{"127.0.0.1:7345", "evil.example", 403},
+		{"localhost:7345", "evil.example:7345", 403},
 		{"100.64.0.1:7345", "box.tailnet.ts.net:7345", 200},
 	} {
 		rec := httptest.NewRecorder()
@@ -101,5 +106,52 @@ func TestLocalOnly(t *testing.T) {
 		if rec.Code != c.code {
 			t.Errorf("listen %s, Host %s: %d, want %d", c.addr, c.host, rec.Code, c.code)
 		}
+	}
+}
+
+// An agent can write anything into a run directory, so a log that is a symlink out of root, a
+// FIFO or a device is not read: it must neither leak the file nor hang the board.
+func TestHostileLogs(t *testing.T) {
+	root := t.TempDir()
+	secret := filepath.Join(t.TempDir(), "key")
+	os.WriteFile(secret, []byte("TOPSECRET\n"), 0o600)
+	writeRun(t, root, "1", "u1", "finished", "")
+	writeRun(t, root, "2", "u2", "finished", "")
+	writeRun(t, root, "3", "u3", "finished", "")
+	runs := filepath.Join(root, "guygrigsby", "sand", "runs")
+	for id, target := range map[string]string{"1": secret, "3": "/dev/zero"} {
+		os.Remove(filepath.Join(runs, id, "log"))
+		os.Symlink(target, filepath.Join(runs, id, "log"))
+	}
+	os.Remove(filepath.Join(runs, "2", "log"))
+	if err := syscall.Mkfifo(filepath.Join(runs, "2", "log"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	srv := httptest.NewServer(routes(root, &Changes{subs: map[chan struct{}]struct{}{}}, os.DirFS(t.TempDir())))
+	defer srv.Close()
+	c := &http.Client{Timeout: 3 * time.Second}
+	for _, p := range []string{"/api/runs", "/api/runs/guygrigsby/sand/1/log", "/api/runs/guygrigsby/sand/2/log", "/api/runs/guygrigsby/sand/3/log"} {
+		res, err := c.Get(srv.URL + p)
+		if err != nil {
+			t.Errorf("%s: %v", p, err)
+			continue
+		}
+		var b strings.Builder
+		if _, err := io.Copy(&b, io.LimitReader(res.Body, 1<<20)); err != nil {
+			t.Errorf("%s: %v", p, err)
+		}
+		res.Body.Close()
+		if strings.Contains(b.String(), "TOPSECRET") || strings.Contains(b.String(), "\\u0000") {
+			t.Errorf("%s served a file outside the run: %.200s", p, b.String())
+		}
+	}
+}
+
+// A line too long to scan is marked, not the silent end of everything after it.
+func TestRenderLogLongLine(t *testing.T) {
+	got := RenderLog([]byte("first\n" + strings.Repeat("x", 9<<20) + "\nafter\n"))
+	if len(got) != 3 || got[0].Text != "first" || got[2].Text != "after" || !strings.Contains(got[1].Text, "too long") {
+		t.Fatalf("got %d lines, first %q, last %q", len(got), got[0].Text, got[len(got)-1].Text)
 	}
 }
