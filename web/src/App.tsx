@@ -72,14 +72,20 @@ export default function App() {
 
   return (
     <main>
+      <Sky />
       <header>
-        <h1>sand</h1>
-        {!connected && <span className="offline">disconnected, reconnecting</span>}
+        <Star />
+        <div>
+          <h1>sand<span className="ar" lang="ar" aria-hidden="true">رمل</span></h1>
+          <div className="tagline">every djinn in the city of brass, and the work it is bound to</div>
+        </div>
+        {!connected && <span className="offline" role="status">the wind has dropped, reconnecting</span>}
       </header>
+      <div className="band" />
 
       <section>
-        <h2>Agents <Counts of={counts(assignments)} /></h2>
-        {agents.length === 0 ? <div className="empty">No assignments yet. sand new on the Mac makes one per ticket.</div> : (
+        <h2>Agents <Arabic>الجن</Arabic> <Counts of={counts(assignments)} /></h2>
+        {agents.length === 0 ? <div className="empty">No djinn bound yet. sand new on the Mac binds one to each ticket.</div> : (
           <table>
             <thead><tr><th>State</th><th>Agent</th><th>Ticket</th><th>Repo</th><th>Branch</th><th>Doing</th><th>PR</th></tr></thead>
             <tbody>{agents.map(a => {
@@ -89,8 +95,8 @@ export default function App() {
                 <Fragment key={`${a.owner}/${a.repo}/${a.key}`}>
                   <tr {...rowProps(key)}>
                     <td className={`state ${a.state}`}>{a.state}</td>
-                    <td><strong>{a.agent}</strong></td>
-                    <td><span className="mono">{a.key}</span> {a.summary}</td>
+                    <td className="agent">{a.agent}</td>
+                    <td><span className="key">{a.key}</span> {a.summary}</td>
                     <td>{a.owner}/{a.repo}</td>
                     <td className="mono">{a.branch}</td>
                     <td className="activity" title={a.withdrawal?.reason ?? a.activity}>{a.withdrawal?.reason ?? a.activity}</td>
@@ -105,11 +111,13 @@ export default function App() {
         )}
       </section>
 
+      <div className="band" />
       <Upload repos={board.repos} inbox={board.inbox} />
 
+      <div className="band" />
       <section>
-        <h2>Runs <Counts of={counts(runs)} /></h2>
-        {runs.length === 0 ? <div className="empty">No runs under ~/.sand yet. sand writes one per agent it starts.</div> : (
+        <h2>Runs <Arabic>التشغيل</Arabic> <Counts of={counts(runs)} /></h2>
+        {runs.length === 0 ? <div className="empty">The sands are still. No runs under ~/.sand yet.</div> : (
           <table>
             <thead><tr><th>State</th><th>Repo</th><th>Kind</th><th>Branch</th><th>Doing</th><th>Started</th><th>Took</th></tr></thead>
             <tbody>{sorted.map(r => {
@@ -119,7 +127,7 @@ export default function App() {
                   <tr {...rowProps(key)}>
                     <td className={`state ${r.state}`}>{r.state}</td>
                     <td>{r.owner}/{r.repo}</td>
-                    <td>{r.kind}{r.ticket && <span className="mono"> {r.ticket}</span>}</td>
+                    <td>{r.kind}{r.ticket && <span className="key"> {r.ticket}</span>}</td>
                     <td className="mono">{r.branch ?? ''}</td>
                     <td className="activity" title={r.activity}>{r.activity}</td>
                     <td title={r.startedAt}>{age(r.startedAt)} ago</td>
@@ -133,6 +141,42 @@ export default function App() {
         )}
       </section>
     </main>
+  )
+}
+
+export function Arabic({ children }: { children: string }) {
+  return <span className="ar" lang="ar" dir="rtl" aria-hidden="true">{children}</span>
+}
+
+// Star is the eight-pointed khatam: two squares, one turned an eighth.
+function Star() {
+  return (
+    <svg className="star" viewBox="0 0 40 40" aria-hidden="true">
+      <g fill="none" stroke="currentColor" strokeWidth="2">
+        <rect x="9" y="9" width="22" height="22" />
+        <rect x="9" y="9" width="22" height="22" transform="rotate(45 20 20)" />
+        <circle cx="20" cy="20" r="5" fill="currentColor" fillOpacity="0.25" />
+      </g>
+    </svg>
+  )
+}
+
+// Sky is dusk over the dunes, behind the page.
+function Sky() {
+  return (
+    <div className="sky" aria-hidden="true">
+      <div className="sun" />
+      <svg viewBox="0 0 1440 320" preserveAspectRatio="none">
+        <path fill="#6b3a35" d="M0 170 C 180 110 320 120 480 160 S 820 120 980 140 S 1300 100 1440 130 V320 H0Z" />
+        <path fill="#4a2730" d="M0 220 C 220 160 400 200 620 210 S 980 150 1160 190 S 1380 200 1440 185 V320 H0Z" />
+        <path fill="#2a1726" d="M0 270 C 260 230 520 250 760 262 S 1180 230 1440 250 V320 H0Z" />
+        <g fill="#1a0f1c">
+          <path d="M1060 205 l14 -46 l14 46 Z" /><path d="M1098 205 l10 -32 l10 32 Z" />
+          <rect x="1180" y="160" width="3" height="46" /><circle cx="1181.5" cy="156" r="5" />
+          <path d="M1166 206 h31 v-30 a15.5 15.5 0 0 0 -31 0 Z" />
+        </g>
+      </svg>
+    </div>
   )
 }
 

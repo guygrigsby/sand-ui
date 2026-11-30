@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Arabic } from './App'
 import type { InboxFile, Ticket } from './types'
 
 // Upload puts a Jira CSV in a repo's inbox on the box. The Mac's sand new takes it from there;
@@ -29,11 +30,12 @@ export default function Upload({ repos, inbox }: { repos: string[]; inbox: Inbox
 
   const mine = inbox.filter(f => `${f.owner}/${f.repo}` === target)
   return (
-    <section className="upload">
-      <h2>Tickets CSV</h2>
+    <section>
+      <h2>Tickets <Arabic>المهام</Arabic></h2>
+      <div className="upload">
       {repos.length === 0 ? <p className="muted">No repos under ~/.sand yet.</p> : (
         <div className="row">
-          <label>Repo{' '}
+          <label>Jira CSV for{' '}
             <select value={target} onChange={e => { setRepo(e.target.value); setTickets(null); setMessage(null) }}>
               {repos.map(r => <option key={r}>{r}</option>)}
             </select>
@@ -49,7 +51,7 @@ export default function Upload({ repos, inbox }: { repos: string[]; inbox: Inbox
         <table>
           <thead><tr><th>Key</th><th>Summary</th><th>Description</th></tr></thead>
           <tbody>{tickets.map(t => (
-            <tr key={t.key} className="static"><td className="mono">{t.key}</td><td>{t.summary}</td>
+            <tr key={t.key} className="static"><td className="key">{t.key}</td><td>{t.summary}</td>
               <td className="activity" title={t.description}>{t.description}</td></tr>
           ))}</tbody>
         </table>
@@ -60,6 +62,7 @@ export default function Upload({ repos, inbox }: { repos: string[]; inbox: Inbox
             <span className="mono">{f.name}</span>{f.error && <span className="failed"> {f.error}</span>}</li>
         ))}</ul>
       )}
+      </div>
     </section>
   )
 }
