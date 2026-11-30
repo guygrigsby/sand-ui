@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strings"
 	"syscall"
+	"time"
 
 	"gopkg.in/yaml.v3"
 )
@@ -36,6 +37,7 @@ type Run struct {
 	End       *RunEnd `json:"end"`
 	State     string  `json:"state"`
 	Activity  string  `json:"activity"`
+	LoggedAt  string  `json:"loggedAt,omitempty"` // when the log last grew: a running run gone quiet is stuck
 }
 
 // RunEnd is end.md: the fact that a run stopped, and how.
@@ -117,6 +119,9 @@ func readRun(rt *os.Root, dir string, units map[string]string) (Run, bool) {
 	r.State = runState(r.End, r.Unit, units)
 	if r.State == stateRunning {
 		r.Branch = branch(r.Checkout)
+	}
+	if st, err := rt.Lstat(path.Join(dir, "log")); err == nil && st.Mode().IsRegular() && st.Size() > 0 {
+		r.LoggedAt = st.ModTime().UTC().Format(time.RFC3339)
 	}
 	tail, _ := readTail(rt, path.Join(dir, "log"), activityTail)
 	if lines := RenderLog(tail); len(lines) > 0 {

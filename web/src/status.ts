@@ -1,0 +1,60 @@
+import { runKey, type Assignment, type Board, type Run } from './types'
+
+// Status is how an assignment reads to the operator: a short label, the sentence behind it,
+// and the colour class the state draws with.
+export type Status = { label: string; detail: string; tone: string }
+
+export function assignmentStatus(a: Assignment, run?: Run): Status {
+  switch (a.state) {
+    case 'running': return { label: 'Working', detail: run?.activity || 'Started, nothing said yet.', tone: 'running' }
+    case 'queued': return { label: 'Waiting to start', detail: 'Assigned on the Mac, no run yet.', tone: 'queued' }
+    case 'failed': return { label: 'Failed', detail: run?.end?.outcome === 'lost' || run?.state === 'lost'
+      ? 'Its run vanished without an end: a reboot or a crash.' : 'Its last run failed. The log says why.', tone: 'failed' }
+    case 'withdrawn': return { label: 'Withdrawn', detail: a.withdrawal?.reason ?? '', tone: 'withdrawn' }
+    case 'idle':
+      if (a.publication) return { label: `PR #${a.publication.pr} open`, detail: a.prTitle ?? '', tone: 'finished' }
+      if (a.prTitle) return { label: 'Ready to publish', detail: a.prTitle, tone: 'ready' }
+      return { label: 'Stopped short', detail: 'Finished without a PR description. The log says why.', tone: 'stopped' }
+  }
+  return { label: a.state, detail: '', tone: 'unknown' }
+}
+
+// Need is one thing on the page that waits on the operator, and what to do about it.
+export type Need = { id: string; title: string; action: string; open?: string; command?: string }
+
+export function needs(b: Board): Need[] {
+  const out: Need[] = []
+  const byKey = new Map(b.runs.map(r => [runKey(r), r]))
+  for (const a of b.assignments) {
+    const run = a.lastRun ? byKey.get(runKey({ ...a, id: a.lastRun })) : undefined
+    const open = run ? `run:${runKey(run)}` : undefined
+    const who = `${cap(a.agent)} on ${a.key}`
+    if (a.state === 'failed') out.push({ id: `f-${a.key}`, title: `${who} failed`, action: 'Read the log, then start it again from the Mac.', open })
+    if (a.state === 'idle' && a.prTitle && !a.publication)
+      out.push({ id: `p-${a.key}`, title: `${who} is ready to publish`, action: 'Open the draft PR from the Mac:', command: 'sand up', open })
+    if (a.state === 'idle' && !a.prTitle) out.push({ id: `s-${a.key}`, title: `${who} stopped without a PR description`, action: 'Its log says why the ticket could not be done.', open })
+  }
+  for (const r of b.runs) {
+    if (r.ticket || !['failed', 'lost'].includes(r.state)) continue
+    out.push({ id: `r-${runKey(r)}`, title: `A ${r.kind === 'ci' ? 'CI' : r.kind} run in ${r.repo} ${r.state === 'lost' ? 'vanished' : 'failed'}`, action: 'Read its log.', open: `run:${runKey(r)}` })
+  }
+  for (const f of b.inbox) {
+    if (f.state === 'rejected') out.push({ id: `i-${f.name}`, title: `${f.name} was rejected`, action: f.error ?? 'sand could not read it.' })
+  }
+  return out
+}
+
+export const cap = (s: string) => s === 'ci' ? 'CI' : s.charAt(0).toUpperCase() + s.slice(1)
+
+export function age(from?: string, to?: string) {
+  if (!from) return ''
+  const s = Math.max(0, ((to ? Date.parse(to) : Date.now()) - Date.parse(from)) / 1000)
+  if (s < 60) return `${Math.floor(s)}s`
+  if (s < 3600) return `${Math.floor(s / 60)}m`
+  if (s < 86400) return `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`
+  return `${Math.floor(s / 86400)}d`
+}
+
+// quiet is how long a working run may say nothing before the page calls it quiet.
+export const quiet = 10 * 60
+export const isQuiet = (r?: Run) => !!r && r.state === 'running' && !!r.loggedAt && (Date.now() - Date.parse(r.loggedAt)) / 1000 > quiet

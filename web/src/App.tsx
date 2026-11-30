@@ -1,39 +1,55 @@
-import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import Drawer from './Drawer'
 import Upload from './Upload'
+import { age, assignmentStatus, cap, isQuiet, needs, type Need } from './status'
 import { runKey, type Assignment, type Board, type LogLine, type Run } from './types'
+import { Arabic, Command, Sky, Star } from './ui'
 
-function age(from: string, to?: string) {
-  const s = Math.max(0, ((to ? Date.parse(to) : Date.now()) - Date.parse(from)) / 1000)
-  if (s < 60) return `${Math.floor(s)}s`
-  if (s < 3600) return `${Math.floor(s / 60)}m`
-  if (s < 86400) return `${Math.floor(s / 3600)}h${Math.floor((s % 3600) / 60)}m`
-  return `${Math.floor(s / 86400)}d`
-}
+// A selection is what the drawer shows: "agent:<owner>/<repo>/<key>" or "run:<owner>/<repo>/<id>".
+type Selection = string | null
 
+const empty: Board = { runs: [], assignments: [], inbox: [], repos: [] }
 const live = (state: string) => state === 'running'
-const logOf = (row: string) => row.startsWith('agent:') ? row.slice('agent:'.length) : row.startsWith('ticket:') ? null : row
+const agentId = (a: Assignment) => `agent:${a.owner}/${a.repo}/${a.key}`
 
 export default function App() {
-  const [board, setBoard] = useState<Board>({ runs: [], assignments: [], inbox: [], repos: [] })
-  // The open row: a run's key, or an agent row's own key, whose log is its last run's.
-  const [open, setOpen] = useState<string | null>(null)
-  const [log, setLog] = useState<LogLine[]>([])
+  const [board, setBoard] = useState<Board>(empty)
+  const [loaded, setLoaded] = useState(false)
+  const [open, setOpen] = useState<Selection>(null)
+  // The log is kept with the run it belongs to, so a different run's never shows for a moment.
+  const [logged, setLogged] = useState<{ key: string | null; lines: LogLine[] }>({ key: null, lines: [] })
   const [connected, setConnected] = useState(true)
   const [, tick] = useState(0)
-  const openRef = useRef(open)
-  useEffect(() => { openRef.current = open }, [open])
 
-  const fetchLog = useCallback(async (row: string) => {
-    const run = logOf(row)
-    if (!run) return
-    const res = await fetch(`/api/runs/${run}/log`)
-    if (res.ok && openRef.current === row) setLog(await res.json())
+  const byKey = useMemo(() => new Map(board.runs.map(r => [runKey(r), r])), [board.runs])
+  const lastRun = useCallback((a: Assignment) => a.lastRun ? byKey.get(runKey({ ...a, id: a.lastRun })) : undefined, [byKey])
+
+  const selected = useMemo(() => {
+    if (open?.startsWith('agent:')) {
+      const a = board.assignments.find(x => agentId(x) === open)
+      return { assignment: a, run: a && lastRun(a) }
+    }
+    if (open?.startsWith('run:')) {
+      const run = byKey.get(open.slice(4))
+      const assignment = run?.ticket ? board.assignments.find(a => a.key === run.ticket && a.owner === run.owner && a.repo === run.repo) : undefined
+      return { assignment: assignment?.lastRun === run?.id ? assignment : undefined, run }
+    }
+    return {}
+  }, [open, board, byKey, lastRun])
+  const logKey = selected.run ? runKey(selected.run) : null
+  const logKeyRef = useRef(logKey)
+  useEffect(() => { logKeyRef.current = logKey }, [logKey])
+
+  const fetchLog = useCallback(async (key: string | null) => {
+    if (!key) return
+    const res = await fetch(`/api/runs/${key}/log`)
+    if (res.ok && logKeyRef.current === key) setLogged({ key, lines: await res.json() })
   }, [])
 
   const refresh = useCallback(async () => {
     const res = await fetch('/api/board')
-    if (res.ok) setBoard(await res.json())
-    if (openRef.current) fetchLog(openRef.current)
+    if (res.ok) { setBoard(await res.json()); setLoaded(true) }
+    fetchLog(logKeyRef.current)
   }, [fetchLog])
 
   useEffect(() => {
@@ -45,183 +61,168 @@ export default function App() {
     return () => es.close()
   }, [refresh])
 
-  // Ages of running runs move with the clock even when no file does.
+  useEffect(() => { fetchLog(logKey) }, [logKey, fetchLog])
+  const log = logged.key === logKey ? logged.lines : []
+
+  // Ages move with the clock even when no file does.
   useEffect(() => {
     const t = setInterval(() => tick(n => n + 1), 1000)
     return () => clearInterval(t)
   }, [])
 
-  const toggle = (key: string) => {
-    setLog([])
-    openRef.current = open === key ? null : key
-    setOpen(openRef.current)
-    if (openRef.current) fetchLog(key)
-  }
-  const rowProps = (key: string) => ({
-    className: open === key ? 'open' : '', tabIndex: 0, 'aria-expanded': open === key,
-    onClick: () => toggle(key),
-    onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(key) } },
-  })
-
-  const { runs, assignments } = board
-  const byKey = new Map(runs.map(r => [runKey(r), r]))
-  const agents = [...assignments].sort((a, b) => Number(live(b.state)) - Number(live(a.state)))
-  const sorted = [...runs].sort((a, b) => Number(live(b.state)) - Number(live(a.state)))
-  const counts = (xs: { state: string }[]) => Object.entries(
-    xs.reduce<Record<string, number>>((m, x) => ({ ...m, [x.state]: (m[x.state] ?? 0) + 1 }), {}))
-
-  return (
-    <main>
-      <Sky />
-      <header>
-        <Star />
-        <div>
-          <h1>sand<span className="ar" lang="ar" aria-hidden="true">رمل</span></h1>
-          <div className="tagline">every djinn in the city of brass, and the work it is bound to</div>
-        </div>
-        {!connected && <span className="offline" role="status">the wind has dropped, reconnecting</span>}
-      </header>
-      <div className="band" />
-
-      <section>
-        <h2>Agents <Arabic>الجن</Arabic> <Counts of={counts(assignments)} /></h2>
-        {agents.length === 0 ? <div className="empty">No djinn bound yet. sand new on the Mac binds one to each ticket.</div> : (
-          <table>
-            <thead><tr><th>State</th><th>Agent</th><th>Ticket</th><th>Repo</th><th>Branch</th><th>Doing</th><th>PR</th></tr></thead>
-            <tbody>{agents.map(a => {
-              const run = a.lastRun ? byKey.get(runKey({ ...a, id: a.lastRun })) : undefined
-              const key = run ? `agent:${runKey(run)}` : `ticket:${a.owner}/${a.repo}/${a.key}`
-              return (
-                <Fragment key={`${a.owner}/${a.repo}/${a.key}`}>
-                  <tr {...rowProps(key)}>
-                    <td className={`state ${a.state}`}>{a.state}</td>
-                    <td className="agent">{a.agent}</td>
-                    <td><span className="key">{a.key}</span> {a.summary}</td>
-                    <td>{a.owner}/{a.repo}</td>
-                    <td className="mono">{a.branch}</td>
-                    <td className="activity" title={a.withdrawal?.reason ?? a.activity}>{a.withdrawal?.reason ?? a.activity}</td>
-                    <td>{a.publication ? <a href={a.publication.url} onClick={e => e.stopPropagation()}>#{a.publication.pr}</a>
-                      : a.prTitle ? <span title={a.prTitle}>described</span> : ''}</td>
-                  </tr>
-                  {open === key && <tr><td colSpan={7} className="flush"><AgentDetail a={a} run={run} log={log} /></td></tr>}
-                </Fragment>
-              )
-            })}</tbody>
-          </table>
-        )}
-      </section>
-
-      <div className="band" />
-      <Upload repos={board.repos} inbox={board.inbox} />
-
-      <div className="band" />
-      <section>
-        <h2>Runs <Arabic>التشغيل</Arabic> <Counts of={counts(runs)} /></h2>
-        {runs.length === 0 ? <div className="empty">The sands are still. No runs under ~/.sand yet.</div> : (
-          <table>
-            <thead><tr><th>State</th><th>Repo</th><th>Kind</th><th>Branch</th><th>Doing</th><th>Started</th><th>Took</th></tr></thead>
-            <tbody>{sorted.map(r => {
-              const key = runKey(r)
-              return (
-                <Fragment key={key}>
-                  <tr {...rowProps(key)}>
-                    <td className={`state ${r.state}`}>{r.state}</td>
-                    <td>{r.owner}/{r.repo}</td>
-                    <td>{r.kind}{r.ticket && <span className="key"> {r.ticket}</span>}</td>
-                    <td className="mono">{r.branch ?? ''}</td>
-                    <td className="activity" title={r.activity}>{r.activity}</td>
-                    <td title={r.startedAt}>{age(r.startedAt)} ago</td>
-                    <td>{age(r.startedAt, r.end?.endedAt)}</td>
-                  </tr>
-                  {open === key && <tr><td colSpan={7} className="flush"><RunDetail run={r} log={log} /></td></tr>}
-                </Fragment>
-              )
-            })}</tbody>
-          </table>
-        )}
-      </section>
-    </main>
-  )
-}
-
-export function Arabic({ children }: { children: string }) {
-  return <span className="ar" lang="ar" dir="rtl" aria-hidden="true">{children}</span>
-}
-
-// Star is the eight-pointed khatam: two squares, one turned an eighth.
-function Star() {
-  return (
-    <svg className="star" viewBox="0 0 40 40" aria-hidden="true">
-      <g fill="none" stroke="currentColor" strokeWidth="2">
-        <rect x="9" y="9" width="22" height="22" />
-        <rect x="9" y="9" width="22" height="22" transform="rotate(45 20 20)" />
-        <circle cx="20" cy="20" r="5" fill="currentColor" fillOpacity="0.25" />
-      </g>
-    </svg>
-  )
-}
-
-// Sky is dusk over the dunes, behind the page.
-function Sky() {
-  return (
-    <div className="sky" aria-hidden="true">
-      <div className="sun" />
-      <svg viewBox="0 0 1440 320" preserveAspectRatio="none">
-        <path fill="#6b3a35" d="M0 170 C 180 110 320 120 480 160 S 820 120 980 140 S 1300 100 1440 130 V320 H0Z" />
-        <path fill="#4a2730" d="M0 220 C 220 160 400 200 620 210 S 980 150 1160 190 S 1380 200 1440 185 V320 H0Z" />
-        <path fill="#2a1726" d="M0 270 C 260 230 520 250 760 262 S 1180 230 1440 250 V320 H0Z" />
-        <g fill="#1a0f1c">
-          <path d="M1060 205 l14 -46 l14 46 Z" /><path d="M1098 205 l10 -32 l10 32 Z" />
-          <rect x="1180" y="160" width="3" height="46" /><circle cx="1181.5" cy="156" r="5" />
-          <path d="M1166 206 h31 v-30 a15.5 15.5 0 0 0 -31 0 Z" />
-        </g>
-      </svg>
-    </div>
-  )
-}
-
-function Counts({ of }: { of: [string, number][] }) {
-  return <span className="counts">{of.map(([s, n]) => <span key={s} className={s}>{n} {s}</span>)}</span>
-}
-
-function AgentDetail({ a, run, log }: { a: Assignment; run?: Run; log: LogLine[] }) {
-  return (
-    <div className="detail">
-      <dl>
-        <dt>Worktree</dt><dd className="mono">{a.worktree}</dd>
-        <dt>Base</dt><dd className="mono">{a.base} {a.baseCommit.slice(0, 12)}</dd>
-        <dt>Assigned</dt><dd>{a.createdAt}, from {a.source}</dd>
-        {a.prTitle && <><dt>PR title</dt><dd>{a.prTitle}</dd></>}
-        {a.withdrawal && <><dt>Withdrawn</dt><dd>{a.withdrawal.withdrawnAt}: {a.withdrawal.reason}</dd></>}
-      </dl>
-      <pre className="prompt">{a.description || '(no description)'}</pre>
-      {run ? <RunDetail run={run} log={log} /> : <p className="muted">No run yet.</p>}
-    </div>
-  )
-}
-
-function RunDetail({ run, log }: { run: Run; log: LogLine[] }) {
-  const ref = useRef<HTMLDivElement>(null)
-  const pinned = useRef(true)
+  const working = board.assignments.filter(a => live(a.state)).length
+  const todo = needs(board)
   useEffect(() => {
-    const el = ref.current
-    if (el && pinned.current) el.scrollTop = el.scrollHeight
-  }, [log])
+    document.title = [working && `${working} working`, todo.length && `${todo.length} need you`].filter(Boolean).join(', ') + (working || todo.length ? ' · sand' : 'sand')
+  }, [working, todo.length])
+
+  const close = useCallback(() => setOpen(null), [])
+  const agents = [...board.assignments].sort((a, b) => rank(a) - rank(b) || b.createdAt.localeCompare(a.createdAt))
+
   return (
-    <div className="detail">
-      <dl>
-        <dt>Run</dt><dd className="mono">{run.id} ({run.kind}, {run.state})</dd>
-        <dt>Unit</dt><dd className="mono">{run.unit}</dd>
-        <dt>Checkout</dt><dd className="mono">{run.checkout}</dd>
-        <dt>Command</dt><dd className="mono">{run.command}</dd>
-        {run.session && <><dt>Session</dt><dd className="mono">{run.session}</dd></>}
-        {run.end && <><dt>Ended</dt><dd>{run.end.outcome}, exit {run.end.exitCode}, {run.end.endedAt} <span className="mono">{run.end.evidence}</span></dd></>}
-      </dl>
-      <pre className="prompt">{run.prompt}</pre>
-      <div className="log mono" ref={ref}
-        onScroll={e => { const el = e.currentTarget; pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24 }}>
-        {log.length === 0 ? <div className="tool">no output yet</div> : log.map((l, i) => <div key={i} className={l.kind}>{l.text}</div>)}
+    <>
+      <Sky />
+      <main>
+        <header className="top">
+          <Star />
+          <div>
+            <h1>sand<Arabic>رمل</Arabic></h1>
+            <p className="tagline">Every djinn in the city of brass, and the work it is bound to</p>
+          </div>
+          <p className={`pulse ${connected ? 'on' : 'off'}`} role="status">
+            {connected ? 'Live' : 'Reconnecting…'}
+          </p>
+        </header>
+
+        {loaded && <Summary working={working} todo={todo.length} total={board.assignments.length} />}
+        {todo.length > 0 && <Needs items={todo} onOpen={setOpen} />}
+
+        <section aria-labelledby="djinn">
+          <h2 id="djinn">Agents <Arabic>الجن</Arabic></h2>
+          {!loaded ? <p className="empty">Reading the sands…</p> : agents.length === 0 ? (
+            <div className="empty">
+              <p>No agents yet. An agent appears here once the Mac assigns it a ticket.</p>
+              <p>Send a Jira CSV below, or on the Mac run <Command text="sand new tickets.csv" /></p>
+            </div>
+          ) : (
+            <ul className="lamps">
+              {agents.map(a => <Lamp key={agentId(a)} a={a} run={lastRun(a)} onOpen={() => setOpen(agentId(a))} />)}
+            </ul>
+          )}
+        </section>
+
+        <Upload repos={board.repos} inbox={board.inbox} />
+
+        <History runs={board.runs} loaded={loaded} onOpen={k => setOpen(`run:${k}`)} />
+      </main>
+      {open && (selected.assignment || selected.run) && <Drawer {...selected} log={log} onClose={close} />}
+    </>
+  )
+}
+
+// rank orders the agents: what needs the operator, then what is working, then the rest.
+function rank(a: Assignment) {
+  const s = assignmentStatus(a).tone
+  return ({ failed: 0, ready: 1, stopped: 2, running: 3, queued: 4, finished: 5, withdrawn: 6 } as Record<string, number>)[s] ?? 5
+}
+
+function Summary({ working, todo, total }: { working: number; todo: number; total: number }) {
+  if (total === 0 && todo === 0) return null
+  const parts = [
+    working ? `${working} ${working === 1 ? 'djinn is' : 'djinn are'} working` : 'No djinn are working',
+    todo ? `${todo} ${todo === 1 ? 'thing needs' : 'things need'} you` : 'nothing needs you',
+  ]
+  return <p className="summary">{parts.join(', and ')}.</p>
+}
+
+function Needs({ items, onOpen }: { items: Need[]; onOpen: (s: Selection) => void }) {
+  return (
+    <section className="needs" aria-labelledby="needs">
+      <h2 id="needs">Needs you</h2>
+      <ul>
+        {items.map(n => (
+          <li key={n.id}>
+            <strong>{n.title}.</strong> <span>{n.action}</span>
+            {n.command && <> <Command text={n.command} where="Mac" /></>}
+            {n.open && <button type="button" className="quiet" onClick={() => onOpen(n.open!)}>Open</button>}
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+// Lamp is one agent's card. A working djinn's lamp is lit.
+function Lamp({ a, run, onOpen }: { a: Assignment; run?: Run; onOpen: () => void }) {
+  const s = assignmentStatus(a, run)
+  const hush = isQuiet(run)
+  return (
+    <li>
+      <button type="button" className={`lamp ${s.tone}`} onClick={onOpen} aria-label={`${cap(a.agent)}, ${s.label}, ${a.key} ${a.summary}`}>
+        <span className="lamp-top">
+          <span className="agent">{cap(a.agent)}</span>
+          <span className={`state ${s.tone}`}>{s.label}</span>
+        </span>
+        <span className="ticket"><span className="key">{a.key}</span> {a.summary}</span>
+        <span className="doing">{s.detail}</span>
+        <span className="lamp-foot">
+          <span className="mono">{a.repo}</span>
+          {run && live(run.state) && <span className={hush ? 'warn' : ''}>{age(run.startedAt)}{run.loggedAt && `, stirred ${age(run.loggedAt)} ago`}</span>}
+          {run && !live(run.state) && run.end && <span>ended {age(run.end.endedAt)} ago</span>}
+        </span>
+      </button>
+    </li>
+  )
+}
+
+const filters = { all: 'All', running: 'Working', failed: 'Failed or lost' } as const
+type Filter = keyof typeof filters
+const page = 25
+
+function History({ runs, loaded, onOpen }: { runs: Run[]; loaded: boolean; onOpen: (key: string) => void }) {
+  const [filter, setFilter] = useState<Filter>('all')
+  const [shown, setShown] = useState(page)
+  const kept = runs.filter(r => filter === 'all' || (filter === 'running' ? live(r.state) : ['failed', 'lost'].includes(r.state)))
+  const sorted = [...kept].sort((a, b) => Number(live(b.state)) - Number(live(a.state)))
+  return (
+    <section aria-labelledby="runs">
+      <div className="section-head">
+        <h2 id="runs">Runs <Arabic>التشغيل</Arabic></h2>
+        <div className="chips" role="group" aria-label="Show runs">
+          {(Object.keys(filters) as Filter[]).map(f => (
+            <button key={f} type="button" className="chip" aria-pressed={filter === f} onClick={() => { setFilter(f); setShown(page) }}>
+              {filters[f]} <span className="n">{f === 'all' ? runs.length : runs.filter(r => f === 'running' ? live(r.state) : ['failed', 'lost'].includes(r.state)).length}</span>
+            </button>
+          ))}
+        </div>
       </div>
-    </div>
+      {!loaded ? null : runs.length === 0 ? (
+        <p className="empty">No runs yet. A run appears here when sand starts an agent on this box.</p>
+      ) : sorted.length === 0 ? (
+        <p className="empty">No runs match. <button type="button" className="quiet" onClick={() => setFilter('all')}>Show all runs</button></p>
+      ) : (
+        <div className="table-wrap">
+          <table>
+            <thead><tr><th>State</th><th>What</th><th>Repo</th><th>Doing</th><th>Started</th><th>Took</th></tr></thead>
+            <tbody>
+              {sorted.slice(0, shown).map(r => (
+                <tr key={runKey(r)} tabIndex={0} onClick={() => onOpen(runKey(r))}
+                  onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen(runKey(r)) } }}>
+                  <td><span className={`state ${r.state}`}>{cap(r.state)}</span></td>
+                  <td>{cap(r.kind)}{r.ticket && <> <span className="key">{r.ticket}</span></>}</td>
+                  <td>{r.owner}/{r.repo}</td>
+                  <td className="activity" title={r.activity}>{r.activity}</td>
+                  <td title={r.startedAt}>{age(r.startedAt)} ago</td>
+                  <td>{age(r.startedAt, r.end?.endedAt)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {sorted.length > shown && (
+            <button type="button" className="quiet more" onClick={() => setShown(n => n + page)}>Show {Math.min(page, sorted.length - shown)} older runs</button>
+          )}
+        </div>
+      )}
+    </section>
   )
 }

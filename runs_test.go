@@ -61,6 +61,9 @@ func TestRuns(t *testing.T) {
 			t.Errorf("run %d fields = %+v", i, r)
 		}
 	}
+	if runs[1].LoggedAt == "" || runs[0].LoggedAt != "" {
+		t.Errorf("loggedAt: running run %q, empty log %q", runs[1].LoggedAt, runs[0].LoggedAt)
+	}
 	if runs[2].End == nil || runs[2].End.EndedAt != "2026-11-30T21:00:00Z" {
 		t.Errorf("end = %+v", runs[2].End)
 	}

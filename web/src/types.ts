@@ -2,7 +2,7 @@ export type RunEnd = { outcome: string; exitCode: number; endedAt: string; evide
 export type Run = {
   id: string; owner: string; repo: string; kind: string; command: string; session: string
   unit: string; checkout: string; ticket?: string; branch?: string; startedAt: string; prompt: string
-  end: RunEnd | null; state: string; activity: string
+  end: RunEnd | null; state: string; activity: string; loggedAt?: string
 }
 export type Assignment = {
   key: string; owner: string; repo: string; summary: string; source: string; agent: string
