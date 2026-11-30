@@ -7,11 +7,18 @@ with its log as it grows. It reads the files sand already writes under
 sand's tickets spec does. A run with no `end.md` is running while its systemd unit is up and lost
 when the unit is gone.
 
-It writes one thing. A Jira CSV uploaded on the page is checked against the same rules
-`sand new` applies, shown ticket by ticket, and on Send goes byte for byte to
-`<owner>/<repo>/inbox/<UTC time>-<name>.csv`. The Mac takes it from there and moves it to
-`inbox/done/`, or `inbox/rejected/` with an `.error` beside it, and the page shows which. The Mac
-half is sand's, and not built yet: until it is, a CSV waits in the inbox.
+It writes one thing. A Jira CSV dropped on the Tickets page is checked against the same rules
+`sand new` applies and shown ticket by ticket, each with a checkbox. Adding it writes
+`<owner>/<repo>/inbox/<UTC time>-<name>.csv` on the box: the header and the picked rows, each byte
+for byte as uploaded, or the whole file when every ticket is picked. Nothing is sent anywhere.
+The box cannot reach the Mac, so the Mac has to fetch the file, and the page gives the command for
+it beside each waiting file, to run in that repo's checkout on the Mac:
+
+    scp "$(sand config get host)":<path on the box> . && sand new <file>
+
+sand's design has a Mac sensor that takes the inbox over ssh and asks before it starts anything;
+it is not built yet. When it is, it moves a CSV to `inbox/done/`, or to `inbox/rejected/` with an
+`.error` beside it, and the page shows which.
 
     make install        # builds, installs, starts a systemd --user unit with linger,
                         # and puts it on the tailnet with tailscale serve

@@ -1,26 +1,33 @@
 import { useState } from 'react'
 import type { InboxFile, Ticket } from './types'
+import { Command } from './ui'
 
 const meaning: Record<string, string> = {
-  waiting: 'Waiting for the Mac. sand will show you its tickets there before any agent starts.',
+  waiting: 'In the inbox on this box. Nothing on the Mac reads the inbox yet, so start it from your checkout of the repo on the Mac:',
   done: 'Taken by the Mac. Its tickets are assigned.',
   rejected: '',
 }
 
+// fetchAndStart is what the Mac runs to take a CSV from the box and start its tickets. The box
+// cannot reach the Mac, so the Mac fetches; sand's own ssh alias for the box names it.
+const fetchAndStart = (f: InboxFile) => `scp "$(sand config get host)":${f.path} . && sand new ${f.name}`
+
 // Upload puts a Jira CSV in a repo's inbox on the box. A file is checked the moment it is chosen,
-// against the rules sand new applies, so what is shown is what the Mac will read.
+// against the rules sand new applies, so what is shown is what the Mac will read. It sends
+// nothing anywhere: the Mac has to fetch it.
 export default function Upload({ repos, inbox, repo: scope }: { repos: string[]; inbox: InboxFile[]; repo: string | null }) {
   const [repo, setRepo] = useState('')
   const [file, setFile] = useState<File | null>(null)
   const [tickets, setTickets] = useState<Ticket[] | null>(null)
+  const [picked, setPicked] = useState<Set<string>>(new Set())
   const [error, setError] = useState('')
   const [sent, setSent] = useState('')
   const [busy, setBusy] = useState(false)
   const [over, setOver] = useState(false)
   const target = repo || scope || repos[0] || ''
 
-  const post = async (f: File, to: string, check: boolean) => {
-    const q = new URLSearchParams({ name: f.name, ...(check ? { check: '1' } : {}) })
+  const post = async (f: File, to: string, check: boolean, keys?: string[]) => {
+    const q = new URLSearchParams({ name: f.name, ...(check ? { check: '1' } : {}), ...(keys ? { keys: keys.join(',') } : {}) })
     const res = await fetch(`/api/inbox/${to}?${q}`, { method: 'POST', body: f })
     if (!res.ok) throw new Error((await res.text()).trim())
     return res.json() as Promise<{ tickets: Ticket[]; file?: string }>
@@ -30,25 +37,32 @@ export default function Upload({ repos, inbox, repo: scope }: { repos: string[];
     setFile(f); setTickets(null); setError(''); setSent('')
     if (!f || !to) return
     setBusy(true)
-    try { setTickets((await post(f, to, true)).tickets) } catch (e) { setError((e as Error).message) } finally { setBusy(false) }
+    try {
+      const t = (await post(f, to, true)).tickets
+      setTickets(t); setPicked(new Set(t.map(x => x.key)))
+    } catch (e) { setError((e as Error).message) } finally { setBusy(false) }
   }
 
   const send = async () => {
-    if (!file || !tickets) return
+    if (!file || !tickets || picked.size === 0) return
     setBusy(true)
     try {
-      const res = await post(file, target, false)
-      setSent(`Sent ${tickets.length} ${tickets.length === 1 ? 'ticket' : 'tickets'} to the ${target} inbox as ${res.file}.`)
+      // Every ticket picked sends the file untouched; fewer sends only those rows.
+      const keys = picked.size === tickets.length ? undefined : tickets.filter(t => picked.has(t.key)).map(t => t.key)
+      const res = await post(file, target, false, keys)
+      setSent(`Added ${picked.size} ${picked.size === 1 ? 'ticket' : 'tickets'} to the ${target} inbox as ${res.file}. Start ${picked.size === 1 ? "it" : "them"} from the Mac with the command beside it.`)
       setFile(null); setTickets(null)
     } catch (e) { setError((e as Error).message) } finally { setBusy(false) }
   }
 
   const mine = inbox.filter(f => `${f.owner}/${f.repo}` === target)
-  const n = tickets?.length ?? 0
+  const n = picked.size
+  const toggle = (key: string) => setPicked(p => { const q = new Set(p); if (q.has(key)) q.delete(key); else q.add(key); return q })
+  const all = !!tickets && picked.size === tickets.length
   return (
     <div className="tickets">
       <section className="upload" aria-labelledby="send">
-        <h2 id="send">Send tickets to the Mac</h2>
+        <h2 id="send">Add tickets to the inbox</h2>
         {repos.length === 0 ? <p className="muted">No repos yet. A repo appears here once sand has worked in it on this box.</p> : (
           <>
             <div className="row">
@@ -75,16 +89,24 @@ export default function Upload({ repos, inbox, repo: scope }: { repos: string[];
                 <div className="table-wrap">
                   <table>
                     <caption className="visually-hidden">Tickets in {file?.name}</caption>
-                    <thead><tr><th>Key</th><th>Summary</th><th>Description</th></tr></thead>
+                    <thead><tr>
+                      <th className="pick"><input type="checkbox" aria-label="Pick every ticket" checked={all}
+                        ref={el => { if (el) el.indeterminate = picked.size > 0 && !all }}
+                        onChange={() => setPicked(all ? new Set() : new Set(tickets.map(t => t.key)))} /></th>
+                      <th>Key</th><th>Summary</th><th>Description</th></tr></thead>
                     <tbody>{tickets.map(t => (
-                      <tr key={t.key} className="static"><td className="key">{t.key}</td><td>{t.summary}</td>
+                      <tr key={t.key} className={picked.has(t.key) ? 'picked' : 'unpicked'} onClick={() => toggle(t.key)}>
+                        <td className="pick"><input type="checkbox" checked={picked.has(t.key)} aria-label={`Pick ${t.key} ${t.summary}`}
+                          onClick={e => e.stopPropagation()} onChange={() => toggle(t.key)} /></td>
+                        <td className="key">{t.key}</td><td>{t.summary}</td>
                         <td className="activity" title={t.description}>{t.description || <span className="muted">none</span>}</td></tr>
                     ))}</tbody>
                   </table>
                 </div>
                 <div className="row end">
+                  <span className="muted picked-count">{n} of {tickets.length} picked</span>
                   <button type="button" className="quiet" onClick={() => choose(null)}>Cancel</button>
-                  <button type="button" className="primary" onClick={send} disabled={busy}>Send {n} {n === 1 ? 'ticket' : 'tickets'} to the Mac</button>
+                  <button type="button" className="primary" onClick={send} disabled={busy || n === 0}>{n === 0 ? 'Pick a ticket to add' : `Add ${n} ${n === 1 ? 'ticket' : 'tickets'} to the inbox`}</button>
                 </div>
               </>
             )}
@@ -103,6 +125,7 @@ export default function Upload({ repos, inbox, repo: scope }: { repos: string[];
                   <span className="mono">{f.name}</span>
                 </span>
                 <span className={f.error ? 'error' : 'muted'}>{f.error || meaning[f.state]}</span>
+                {f.state === 'waiting' && <Command text={fetchAndStart(f)} where="Mac" />}
               </li>
             ))}</ul>
             {mine.length > 12 && <p className="muted">and {mine.length - 12} older</p>}

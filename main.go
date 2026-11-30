@@ -4,7 +4,6 @@
 package main
 
 import (
-	"bytes"
 	"embed"
 	"encoding/json"
 	"errors"
@@ -129,7 +128,8 @@ func routes(root string, changes *Changes, web fs.FS) *http.ServeMux {
 		})
 	})
 	// The CSV is the body, its file name the name parameter. With check set it is only parsed,
-	// so the page can show the tickets before anything lands where the Mac will act on it.
+	// so the page can show the tickets before anything lands where the Mac will act on it. keys,
+	// comma-separated, keeps only those tickets in what is stored.
 	mux.HandleFunc("POST /api/inbox/{owner}/{repo}", func(w http.ResponseWriter, r *http.Request) {
 		owner, repo := r.PathValue("owner"), r.PathValue("repo")
 		if !segment.MatchString(owner) || !segment.MatchString(repo) {
@@ -141,14 +141,19 @@ func routes(root string, changes *Changes, web fs.FS) *http.ServeMux {
 			http.Error(w, fmt.Sprintf("the CSV is over %d MB", uploadLimit>>20), http.StatusRequestEntityTooLarge)
 			return
 		}
-		tickets, err := ParseTickets(bytes.NewReader(b))
+		// keys, when given, picks the tickets to keep; given and empty means none were picked.
+		var keys []string
+		if q := r.URL.Query(); q.Has("keys") {
+			keys = append([]string{}, list(q.Get("keys"))...)
+		}
+		picked, tickets, err := PickTickets(b, keys)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusUnprocessableEntity)
 			return
 		}
 		res := map[string]any{"tickets": tickets}
 		if r.URL.Query().Get("check") == "" {
-			name, err := CommitUpload(root, owner, repo, r.URL.Query().Get("name"), b)
+			name, err := CommitUpload(root, owner, repo, r.URL.Query().Get("name"), picked)
 			if err != nil {
 				http.Error(w, err.Error(), http.StatusConflict)
 				return

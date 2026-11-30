@@ -310,3 +310,10 @@ details dd { margin: 0; word-break: break-word; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before { animation: none !important; transition: none !important; }
 }
+
+/* Picking tickets from a CSV: unpicked rows fade, so what will be added is what stays bright. */
+th.pick, td.pick { width: 36px; padding-right: 0; }
+input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--brass); cursor: pointer; margin: 2px 0 0; }
+tr.unpicked td:not(.pick) { opacity: 0.45; }
+.picked-count { margin-right: auto; font-size: 13px; }
+.primary:disabled { cursor: not-allowed; }

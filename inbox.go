@@ -1,12 +1,14 @@
 package main
 
 // The inbox is where a Jira CSV uploaded on the page waits for the Mac: sand new runs there,
-// because the box has no sand, no gh and no way to reach the Mac. The page writes
+// because the box has no sand, no gh and no way to reach the Mac. Nothing is sent anywhere: the
+// Mac has to come and get it, by hand until sand's inbox sensor exists. The page writes
 // <owner>/<repo>/inbox/<UTC yyyymmdd-hhmmss>-<name>.csv byte for byte, through a .tmp and a
 // rename so the Mac never reads half a file. The Mac moves what it took to inbox/done/, and what
 // it could not parse to inbox/rejected/ with <name>.error beside it. Shape agreed with sand.
 
 import (
+	"bytes"
 	"encoding/csv"
 	"errors"
 	"fmt"
@@ -14,7 +16,9 @@ import (
 	"io/fs"
 	"os"
 	"path"
+	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -31,12 +35,70 @@ type Ticket struct {
 // the Mac would: by header name, the first of a repeated header, a BOM allowed, Issue key and
 // Summary required, and one bad row fails the file, naming the row. Keep the two in step.
 func ParseTickets(r io.Reader) ([]Ticket, error) {
-	rows := csv.NewReader(r)
+	b, err := io.ReadAll(r)
+	if err != nil {
+		return nil, err
+	}
+	_, rows, err := parseRows(b)
+	tickets := make([]Ticket, len(rows))
+	for i, row := range rows {
+		tickets[i] = row.ticket
+	}
+	return tickets, err
+}
+
+// PickTickets is the CSV cut down to the tickets keyed in keys: the header and those rows,
+// each byte for byte as uploaded, in the file's order. nil keys keeps every ticket.
+func PickTickets(b []byte, keys []string) ([]byte, []Ticket, error) {
+	header, rows, err := parseRows(b)
+	if err != nil {
+		return nil, nil, err
+	}
+	if keys == nil {
+		tickets := make([]Ticket, len(rows))
+		for i, row := range rows {
+			tickets[i] = row.ticket
+		}
+		return b, tickets, nil
+	}
+	if len(keys) == 0 {
+		return nil, nil, errors.New("pick at least one ticket")
+	}
+	in := map[string]bool{}
+	for _, row := range rows {
+		in[row.ticket.Key] = true
+	}
+	for _, k := range keys {
+		if !in[k] {
+			return nil, nil, fmt.Errorf("%s is not in the CSV", k)
+		}
+	}
+	out := append([]byte(nil), b[:header]...)
+	var tickets []Ticket
+	for _, row := range rows {
+		if slices.Contains(keys, row.ticket.Key) {
+			out = append(out, b[row.start:row.end]...)
+			tickets = append(tickets, row.ticket)
+		}
+	}
+	return out, tickets, nil
+}
+
+// row is one ticket and where its record sits in the uploaded bytes.
+type row struct {
+	ticket     Ticket
+	start, end int64
+}
+
+// parseRows parses b and returns where the header ends and every ticket row with its byte span.
+func parseRows(b []byte) (int64, []row, error) {
+	rows := csv.NewReader(bytes.NewReader(b))
 	rows.FieldsPerRecord = -1
 	header, err := rows.Read()
 	if err != nil {
-		return nil, fmt.Errorf("reading the CSV header: %w", err)
+		return 0, nil, fmt.Errorf("reading the CSV header: %w", err)
 	}
+	headerEnd := rows.InputOffset()
 	col := map[string]int{}
 	for i, h := range header {
 		h = strings.ToLower(strings.TrimSpace(strings.TrimPrefix(h, "\ufeff")))
@@ -46,7 +108,7 @@ func ParseTickets(r io.Reader) ([]Ticket, error) {
 	}
 	for _, need := range []string{"issue key", "summary"} {
 		if _, ok := col[need]; !ok {
-			return nil, fmt.Errorf("the CSV has no %q column; it needs Issue key and Summary, and reads Description when there is one", need)
+			return 0, nil, fmt.Errorf("the CSV has no %q column; it needs Issue key and Summary, and reads Description when there is one", need)
 		}
 	}
 	field := func(rec []string, name string) string {
@@ -55,17 +117,18 @@ func ParseTickets(r io.Reader) ([]Ticket, error) {
 		}
 		return ""
 	}
-	tickets := []Ticket{}
+	var out []row
+	start := headerEnd
 	for n := 2; ; n++ {
 		rec, err := rows.Read()
 		if errors.Is(err, io.EOF) {
-			if len(tickets) == 0 {
-				return nil, errors.New("no ticket rows under the header")
+			if len(out) == 0 {
+				return 0, nil, errors.New("no ticket rows under the header")
 			}
-			return tickets, nil
+			return headerEnd, out, nil
 		}
 		if err != nil {
-			return nil, fmt.Errorf("CSV row %d: %w", n, err)
+			return 0, nil, fmt.Errorf("CSV row %d: %w", n, err)
 		}
 		t := Ticket{
 			Key:         strings.TrimSpace(field(rec, "issue key")),
@@ -73,12 +136,14 @@ func ParseTickets(r io.Reader) ([]Ticket, error) {
 			Description: strings.TrimSpace(field(rec, "description")),
 		}
 		if !ticketKey.MatchString(t.Key) {
-			return nil, fmt.Errorf("CSV row %d: %q is not a Jira key like PLAT-123", n, t.Key)
+			return 0, nil, fmt.Errorf("CSV row %d: %q is not a Jira key like PLAT-123", n, t.Key)
 		}
 		if t.Summary == "" || strings.ContainsAny(t.Summary, "\r\n") {
-			return nil, fmt.Errorf("CSV row %d: %s needs a one-line summary", n, t.Key)
+			return 0, nil, fmt.Errorf("CSV row %d: %s needs a one-line summary", n, t.Key)
 		}
-		tickets = append(tickets, t)
+		end := rows.InputOffset()
+		out = append(out, row{t, start, end})
+		start = end
 	}
 }
 
@@ -87,6 +152,7 @@ type InboxFile struct {
 	Owner string `json:"owner"`
 	Repo  string `json:"repo"`
 	Name  string `json:"name"`
+	Path  string `json:"path"`            // where it is on the box, for the Mac to fetch it from
 	State string `json:"state"`           // waiting, done or rejected
 	Error string `json:"error,omitempty"` // sand's words, for a rejected one
 }
@@ -102,7 +168,7 @@ func Inbox(root string) []InboxFile {
 	for state, pat := range map[string]string{"waiting": "inbox/*.csv", "done": "inbox/done/*.csv", "rejected": "inbox/rejected/*.csv"} {
 		for _, p := range glob(rt, pat) {
 			parts := strings.Split(p, "/")
-			f := InboxFile{Owner: parts[0], Repo: parts[1], Name: path.Base(p), State: state}
+			f := InboxFile{Owner: parts[0], Repo: parts[1], Name: path.Base(p), Path: filepath.Join(root, p), State: state}
 			if state == "rejected" {
 				if b, ok := readTail(rt, p+".error", recordLimit); ok {
 					f.Error = strings.TrimSpace(string(b))

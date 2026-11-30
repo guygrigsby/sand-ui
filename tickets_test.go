@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -121,6 +122,33 @@ func TestUpload(t *testing.T) {
 	if c := post("/api/inbox/guygrigsby/sand?name=../../My%20Export.csv", ""); c != 200 {
 		t.Fatalf("upload: %d", c)
 	}
+	// keys keeps only the picked rows; keys with nothing picked stores nothing.
+	csv3 := "Issue key,Summary\nPLAT-1,One\nPLAT-2,Two\nPLAT-3,Three\n"
+	pick := func(q string) (int, string) {
+		req, _ := http.NewRequest("POST", srv.URL+"/api/inbox/guygrigsby/sand?name=pick.csv"+q, strings.NewReader(csv3))
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		b, _ := io.ReadAll(res.Body)
+		return res.StatusCode, string(b)
+	}
+	if c, _ := pick("&keys="); c != 422 {
+		t.Errorf("nothing picked: %d, want 422", c)
+	}
+	if c, body := pick("&keys=PLAT-3,PLAT-1"); c != 200 || !strings.Contains(body, "pick.csv") {
+		t.Fatalf("pick: %d %s", c, body)
+	}
+	picked := must(filepath.Glob(filepath.Join(inbox, "*-pick.csv")))
+	if len(picked) != 1 {
+		t.Fatalf("picked files = %v", picked)
+	}
+	if b, _ := os.ReadFile(picked[0]); string(b) != "Issue key,Summary\nPLAT-1,One\nPLAT-3,Three\n" {
+		t.Errorf("stored %q", b)
+	}
+	os.Remove(picked[0])
+
 	files, _ := filepath.Glob(filepath.Join(inbox, "*"))
 	if len(files) != 1 || !strings.HasSuffix(files[0], "-My-Export.csv") {
 		t.Fatalf("inbox = %v", files)
@@ -156,6 +184,10 @@ func TestUpload(t *testing.T) {
 	if len(got) != 2 || got[0].State != "waiting" || got[1].State != "rejected" || got[1].Error != "CSV row 3: bad key" {
 		t.Errorf("inbox = %+v", got)
 	}
+	// The Mac fetches a waiting CSV by its path on the box, so the page has to say it whole.
+	if want := filepath.Join(inbox, got[0].Name); got[0].Path != want {
+		t.Errorf("path = %q, want %q", got[0].Path, want)
+	}
 }
 
 func must[T any](v T, err error) T {
@@ -163,4 +195,41 @@ func must[T any](v T, err error) T {
 		panic(err)
 	}
 	return v
+}
+
+// Picking tickets keeps the header and the picked rows exactly as Jira wrote them, quoting,
+// line endings and multi-line descriptions included, so sand reads the same tickets the page
+// showed and nothing is re-encoded on the way.
+func TestPickTickets(t *testing.T) {
+	csv := "Issue key,Summary,Description\r\n" +
+		"PLAT-1,\"One, with a comma\",\"line one\r\n\r\nline two\"\r\n" +
+		"PLAT-2,Two,\r\n" +
+		"PLAT-3,Three,\"\"\"quoted\"\"\""
+	got, tickets, err := PickTickets([]byte(csv), []string{"PLAT-3", "PLAT-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "Issue key,Summary,Description\r\n" +
+		"PLAT-1,\"One, with a comma\",\"line one\r\n\r\nline two\"\r\n" +
+		"PLAT-3,Three,\"\"\"quoted\"\"\""
+	if string(got) != want {
+		t.Errorf("picked\n%q\nwant\n%q", got, want)
+	}
+	if len(tickets) != 2 || tickets[0].Key != "PLAT-1" || tickets[1].Description != `"quoted"` {
+		t.Errorf("tickets = %+v", tickets)
+	}
+	if again, err := ParseTickets(bytes.NewReader(got)); err != nil || len(again) != 2 {
+		t.Errorf("picked file does not parse back: %v %+v", err, again)
+	}
+	for _, c := range []struct {
+		keys []string
+		want string
+	}{{[]string{"PLAT-9"}, "PLAT-9 is not in the CSV"}, {[]string{}, "pick at least one ticket"}} {
+		if _, _, err := PickTickets([]byte(csv), c.keys); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("keys %q: err %v, want %q", c.keys, err, c.want)
+		}
+	}
+	if all, _, err := PickTickets([]byte(csv), nil); err != nil || string(all) != csv {
+		t.Errorf("no keys should keep the file whole: %v", err)
+	}
 }
