@@ -1,0 +1,18 @@
+export type RunEnd = { outcome: string; exitCode: number; endedAt: string; evidence: string }
+export type Run = {
+  id: string; owner: string; repo: string; kind: string; command: string; session: string
+  unit: string; checkout: string; ticket?: string; branch?: string; startedAt: string; prompt: string
+  end: RunEnd | null; state: string; activity: string
+}
+export type Assignment = {
+  key: string; owner: string; repo: string; summary: string; source: string; agent: string
+  branch: string; worktree: string; base: string; baseCommit: string; createdAt: string
+  description: string; prTitle?: string; publication?: { pr: number; url: string }
+  withdrawal?: { reason: string; withdrawnAt: string }; state: string; lastRun?: string; activity: string
+}
+export type InboxFile = { owner: string; repo: string; name: string; state: string; error?: string }
+export type Ticket = { key: string; summary: string; description: string }
+export type Board = { runs: Run[]; assignments: Assignment[]; inbox: InboxFile[]; repos: string[] }
+export type LogLine = { kind: string; text: string }
+
+export const runKey = (r: { owner: string; repo: string; id: string }) => `${r.owner}/${r.repo}/${r.id}`

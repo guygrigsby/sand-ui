@@ -100,7 +100,7 @@ func TestLocalOnly(t *testing.T) {
 		{"100.64.0.1:7345", "box.tailnet.ts.net:7345", 200},
 	} {
 		rec := httptest.NewRecorder()
-		req := httptest.NewRequest("GET", "/api/runs", nil)
+		req := httptest.NewRequest("GET", "/api/board", nil)
 		req.Host = c.host
 		localOnly(c.addr, ok).ServeHTTP(rec, req)
 		if rec.Code != c.code {
@@ -131,7 +131,7 @@ func TestHostileLogs(t *testing.T) {
 	srv := httptest.NewServer(routes(root, &Changes{subs: map[chan struct{}]struct{}{}}, os.DirFS(t.TempDir())))
 	defer srv.Close()
 	c := &http.Client{Timeout: 3 * time.Second}
-	for _, p := range []string{"/api/runs", "/api/runs/guygrigsby/sand/1/log", "/api/runs/guygrigsby/sand/2/log", "/api/runs/guygrigsby/sand/3/log"} {
+	for _, p := range []string{"/api/board", "/api/runs/guygrigsby/sand/1/log", "/api/runs/guygrigsby/sand/2/log", "/api/runs/guygrigsby/sand/3/log"} {
 		res, err := c.Get(srv.URL + p)
 		if err != nil {
 			t.Errorf("%s: %v", p, err)

@@ -1,12 +1,15 @@
-// sand-ui serves a page on the box that shows every agent run sand started, what each one is
-// doing now, and its log, from the files under ~/.sand. It only reads them.
+// sand-ui serves a page on the box that shows every assignment and agent run sand started, what
+// each one is doing now, and its log, from the files under ~/.sand. It reads them, and writes
+// only one thing: a Jira CSV uploaded into a repo's inbox for the Mac to take.
 package main
 
 import (
+	"bytes"
 	"embed"
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"io/fs"
 	"log"
 	"net"
@@ -38,7 +41,10 @@ func main() {
 		log.Fatal(err)
 	}
 	log.Printf("sand-ui on http://%s reading %s", *addr, *root)
-	log.Fatal(http.ListenAndServe(*addr, localOnly(*addr, routes(*root, changes, web))))
+	// Cross-origin protection because the page now writes: without it any site open in the
+	// browser could POST a CSV to localhost, and the Mac would start agents on its tickets.
+	handler := http.NewCrossOriginProtection().Handler(routes(*root, changes, web))
+	log.Fatal(http.ListenAndServe(*addr, localOnly(*addr, handler)))
 }
 
 // localOnly refuses, on a loopback listener, any request not addressed to a loopback name. The
@@ -70,8 +76,40 @@ func loopback(hostport string) bool {
 
 func routes(root string, changes *Changes, web fs.FS) *http.ServeMux {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /api/runs", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, Runs(root, Units()))
+	mux.HandleFunc("GET /api/board", func(w http.ResponseWriter, r *http.Request) {
+		runs := Runs(root, Units())
+		writeJSON(w, map[string]any{
+			"runs": runs, "assignments": Assignments(root, runs), "inbox": Inbox(root), "repos": Repos(root),
+		})
+	})
+	// The CSV is the body, its file name the name parameter. With check set it is only parsed,
+	// so the page can show the tickets before anything lands where the Mac will act on it.
+	mux.HandleFunc("POST /api/inbox/{owner}/{repo}", func(w http.ResponseWriter, r *http.Request) {
+		owner, repo := r.PathValue("owner"), r.PathValue("repo")
+		if !segment.MatchString(owner) || !segment.MatchString(repo) {
+			http.Error(w, "bad repo", http.StatusBadRequest)
+			return
+		}
+		b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, uploadLimit))
+		if err != nil {
+			http.Error(w, fmt.Sprintf("the CSV is over %d MB", uploadLimit>>20), http.StatusRequestEntityTooLarge)
+			return
+		}
+		tickets, err := ParseTickets(bytes.NewReader(b))
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusUnprocessableEntity)
+			return
+		}
+		res := map[string]any{"tickets": tickets}
+		if r.URL.Query().Get("check") == "" {
+			name, err := CommitUpload(root, owner, repo, r.URL.Query().Get("name"), b)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusConflict)
+				return
+			}
+			res["file"] = name
+		}
+		writeJSON(w, res)
 	})
 	mux.HandleFunc("GET /api/runs/{owner}/{repo}/{id}/log", func(w http.ResponseWriter, r *http.Request) {
 		owner, repo, id := r.PathValue("owner"), r.PathValue("repo"), r.PathValue("id")

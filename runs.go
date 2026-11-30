@@ -30,6 +30,7 @@ type Run struct {
 	Session   string  `json:"session"`
 	Unit      string  `json:"unit"`
 	Checkout  string  `json:"checkout"`
+	Ticket    string  `json:"ticket,omitempty"`
 	Branch    string  `json:"branch,omitempty"`
 	StartedAt string  `json:"startedAt"`
 	Prompt    string  `json:"prompt"`
@@ -53,6 +54,7 @@ type runRecord struct {
 	Session   string `yaml:"session"`
 	Unit      string `yaml:"unit"`
 	Checkout  string `yaml:"checkout"`
+	Ticket    string `yaml:"ticket"`
 	StartedAt string `yaml:"started_at"`
 }
 
@@ -106,7 +108,7 @@ func readRun(rt *os.Root, dir string, units map[string]string) (Run, bool) {
 	r := Run{
 		ID: parts[3], Owner: parts[0], Repo: parts[1],
 		Kind: rec.Kind, Command: rec.Command, Session: rec.Session, Unit: rec.Unit,
-		Checkout: rec.Checkout, StartedAt: rec.StartedAt, Prompt: strings.TrimSpace(string(body)),
+		Checkout: rec.Checkout, Ticket: rec.Ticket, StartedAt: rec.StartedAt, Prompt: strings.TrimSpace(string(body)),
 	}
 	if e, ok := readTail(rt, path.Join(dir, "end.md"), recordLimit); ok {
 		var end RunEnd

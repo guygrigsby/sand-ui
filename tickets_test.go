@@ -1,0 +1,142 @@
+package main
+
+import (
+	"bytes"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func writeFile(t *testing.T, p, body string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAssignments(t *testing.T) {
+	root := t.TempDir()
+	tickets := filepath.Join(root, "guygrigsby", "sand", "tickets")
+	ticket := func(key, agent, at string) {
+		writeFile(t, filepath.Join(tickets, key, "ticket.md"), "---\nkey: "+key+"\nsummary: do "+key+
+			"\nsource: csv\nagent: "+agent+"\nbranch: guy/"+key+"-x\nworktree: /w\nbase: origin/main\nbase_commit: abc\ncreated_at: "+at+"\n---\n\nthe body\n")
+	}
+	ticket("PLAT-1", "baal", "2026-11-30T01:00:00Z")
+	ticket("PLAT-2", "grendel", "2026-11-30T02:00:00Z")
+	ticket("PLAT-3", "hydra", "2026-11-30T03:00:00Z")
+	ticket("PLAT-4", "kraken", "2026-11-30T04:00:00Z")
+	writeFile(t, filepath.Join(tickets, "PLAT-4", "withdrawn.md"), "---\nreason: dup\nwithdrawn_at: x\n---\n")
+	writeFile(t, filepath.Join(tickets, "PLAT-1", "pr-title.txt"), "Do one\n")
+	writeFile(t, filepath.Join(tickets, "notakey", "ticket.md"), "---\nkey: x\n---\n")
+
+	runs := []Run{ // newest first, as Runs returns them
+		{ID: "3", Owner: "guygrigsby", Repo: "sand", Ticket: "PLAT-2", State: "running", Activity: "Edit a.go"},
+		{ID: "2", Owner: "guygrigsby", Repo: "sand", Ticket: "PLAT-1", State: "finished"},
+		{ID: "1", Owner: "guygrigsby", Repo: "sand", Ticket: "PLAT-2", State: "failed"},
+		{ID: "0", Owner: "other", Repo: "sand", Ticket: "PLAT-3", State: "running"},
+	}
+	got := Assignments(root, runs)
+	want := []struct{ key, agent, state, lastRun string }{
+		{"PLAT-4", "kraken", "withdrawn", ""},
+		{"PLAT-3", "hydra", "queued", ""},
+		{"PLAT-2", "grendel", "running", "3"},
+		{"PLAT-1", "baal", "idle", "2"},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("got %d assignments: %+v", len(got), got)
+	}
+	for i, w := range want {
+		a := got[i]
+		if a.Key != w.key || a.Agent != w.agent || a.State != w.state || a.LastRun != w.lastRun {
+			t.Errorf("%d = %s %s %s run %q, want %+v", i, a.Key, a.Agent, a.State, a.LastRun, w)
+		}
+	}
+	if got[3].PRTitle != "Do one" || got[3].Description != "the body" || got[3].Branch != "guy/PLAT-1-x" {
+		t.Errorf("PLAT-1 = %+v", got[3])
+	}
+	if got[0].Withdrawal == nil || got[0].Withdrawal.Reason != "dup" {
+		t.Errorf("withdrawal = %+v", got[0].Withdrawal)
+	}
+}
+
+func TestParseTickets(t *testing.T) {
+	ok := "\ufeffSummary,Issue key,Labels,Description,Labels\n\"Fix, it\",PLAT-12,a,\"line one\n\nline two\",b\nAdd,OPS-3,,,\n"
+	got, err := ParseTickets(strings.NewReader(ok))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0] != (Ticket{"PLAT-12", "Fix, it", "line one\n\nline two"}) || got[1].Key != "OPS-3" {
+		t.Errorf("got %+v", got)
+	}
+	for csv, want := range map[string]string{
+		"Summary,Description\nx,y\n":          `no "issue key" column`,
+		"Issue key,Summary\nplat-1,x\n":       "row 2",
+		"Issue key,Summary\nPLAT-1,x\nP-2,\n": "row 3",
+		"Issue key,Summary\n":                 "no tickets",
+	} {
+		if _, err := ParseTickets(strings.NewReader(csv)); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: err %v, want %q", csv, err, want)
+		}
+	}
+}
+
+func TestUpload(t *testing.T) {
+	root := t.TempDir()
+	os.MkdirAll(filepath.Join(root, "guygrigsby", "sand"), 0o755)
+	srv := httptest.NewServer(http.NewCrossOriginProtection().Handler(routes(root, &Changes{subs: map[chan struct{}]struct{}{}}, os.DirFS(t.TempDir()))))
+	defer srv.Close()
+	csv := "Issue key,Summary\r\nPLAT-1,Do it\r\n"
+	post := func(path string, origin string) int {
+		req, _ := http.NewRequest("POST", srv.URL+path, strings.NewReader(csv))
+		if origin != "" {
+			req.Header.Set("Origin", origin)
+			req.Header.Set("Sec-Fetch-Site", "cross-site")
+		}
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		return res.StatusCode
+	}
+	inbox := filepath.Join(root, "guygrigsby", "sand", "inbox")
+	if c := post("/api/inbox/guygrigsby/sand?check=1&name=x.csv", ""); c != 200 {
+		t.Fatalf("check: %d", c)
+	}
+	if _, err := os.Stat(inbox); err == nil {
+		t.Fatal("check wrote the inbox")
+	}
+	if c := post("/api/inbox/guygrigsby/sand?name=../../My%20Export.csv", "https://evil.example"); c != 403 {
+		t.Errorf("cross-site upload: %d, want 403", c)
+	}
+	if c := post("/api/inbox/nobody/repo?name=x.csv", ""); c != 409 {
+		t.Errorf("unknown repo: %d, want 409", c)
+	}
+	if c := post("/api/inbox/guygrigsby/sand?name=../../My%20Export.csv", ""); c != 200 {
+		t.Fatalf("upload: %d", c)
+	}
+	files, _ := filepath.Glob(filepath.Join(inbox, "*"))
+	if len(files) != 1 || !strings.HasSuffix(files[0], "-My-Export.csv") {
+		t.Fatalf("inbox = %v", files)
+	}
+	if b, _ := os.ReadFile(files[0]); !bytes.Equal(b, []byte(csv)) {
+		t.Errorf("stored %q, want the upload byte for byte", b)
+	}
+	if _, err := os.Stat(filepath.Join(root, "nobody")); err == nil {
+		t.Error("an upload created a repo directory")
+	}
+
+	os.MkdirAll(filepath.Join(inbox, "rejected"), 0o755)
+	os.WriteFile(filepath.Join(inbox, "rejected", "20261130-000000-bad.csv"), nil, 0o644)
+	os.WriteFile(filepath.Join(inbox, "rejected", "20261130-000000-bad.csv.error"), []byte("CSV row 3: bad key\n"), 0o644)
+	got := Inbox(root)
+	if len(got) != 2 || got[0].State != "waiting" || got[1].State != "rejected" || got[1].Error != "CSV row 3: bad key" {
+		t.Errorf("inbox = %+v", got)
+	}
+}

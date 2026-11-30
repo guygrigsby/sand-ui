@@ -1,7 +1,8 @@
 package main
 
 // The page updates on file events, not a timer: a run starting writes run.md, an agent working
-// appends to log, a run stopping writes end.md. Every directory down to each run's is watched,
+// appends to log, a run stopping writes end.md, the Mac assigning a ticket writes ticket.md and
+// taking a CSV moves it out of the inbox. Every directory down to each of those is watched,
 // and a burst of appends is folded into one change so a busy agent does not flood the browser.
 
 import (
@@ -83,7 +84,8 @@ func Watch(root string) (*Changes, error) {
 // addDirs watches root and every directory on the way to each run. Adding a watched directory
 // again is a no-op, so this runs whole on every create rather than tracking what is new.
 func addDirs(w *fsnotify.Watcher, root string) {
-	for _, pat := range []string{"", "*", "*/*", "*/*/runs", "*/*/runs/*"} {
+	for _, pat := range []string{"", "*", "*/*", "*/*/runs", "*/*/runs/*", "*/*/tickets", "*/*/tickets/*",
+		"*/*/inbox", "*/*/inbox/done", "*/*/inbox/rejected"} {
 		dirs, _ := filepath.Glob(filepath.Join(root, pat))
 		for _, d := range dirs {
 			if err := w.Add(d); err != nil && pat != "*" && pat != "*/*" {
