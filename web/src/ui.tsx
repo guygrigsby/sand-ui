@@ -17,20 +17,31 @@ export function Star({ className = 'star' }: { className?: string }) {
   )
 }
 
-// Sky is dusk over the dunes, behind the page.
+// Pyramid is one of Giza's three: a shaded face and a face the low sun lights, split at the ridge
+// it shows the viewer, the ridge picked out in a hairline of light.
+function Pyramid({ x, w, h, base, lit, shade }: { x: number; w: number; h: number; base: number; lit: string; shade: string }) {
+  const apex = `${x},${base - h}`, left = `${x - w / 2},${base}`, right = `${x + w / 2},${base}`, ridge = `${x + w * 0.12},${base}`
+  return (
+    <g>
+      <polygon points={`${left} ${apex} ${ridge}`} fill={shade} />
+      <polygon points={`${ridge} ${apex} ${right}`} fill={lit} />
+      <line x1={x} y1={base - h} x2={x + w * 0.12} y2={base} stroke="#d9c4a0" strokeOpacity="0.25" strokeWidth="1" />
+    </g>
+  )
+}
+
+// Sky is dusk over the dunes and the pyramids, behind the page. The far pyramid is the haziest.
 export function Sky() {
   return (
     <div className="sky" aria-hidden="true">
       <div className="sun" />
-      <svg viewBox="0 0 1440 320" preserveAspectRatio="none">
-        <path fill="#6b3a35" d="M0 170 C 180 110 320 120 480 160 S 820 120 980 140 S 1300 100 1440 130 V320 H0Z" />
-        <path fill="#4a2730" d="M0 220 C 220 160 400 200 620 210 S 980 150 1160 190 S 1380 200 1440 185 V320 H0Z" />
-        <path fill="#2a1726" d="M0 270 C 260 230 520 250 760 262 S 1180 230 1440 250 V320 H0Z" />
-        <g fill="#1a0f1c">
-          <path d="M1060 205 l14 -46 l14 46 Z" /><path d="M1098 205 l10 -32 l10 32 Z" />
-          <rect x="1180" y="160" width="3" height="46" /><circle cx="1181.5" cy="156" r="5" />
-          <path d="M1166 206 h31 v-30 a15.5 15.5 0 0 0 -31 0 Z" />
-        </g>
+      <svg viewBox="0 0 1440 320" preserveAspectRatio="xMidYMax slice">
+        <path fill="#4b403f" d="M0 165 C 200 130 360 135 520 150 S 860 125 1040 140 S 1320 120 1440 135 V320 H0Z" />
+        <Pyramid x={1010} w={190} h={98} base={204} lit="#6a5a4f" shade="#37302f" />
+        <Pyramid x={850} w={250} h={128} base={210} lit="#7a6550" shade="#3a3130" />
+        <Pyramid x={640} w={118} h={60} base={210} lit="#6f5d4f" shade="#383030" />
+        <path fill="#3a3135" d="M0 222 C 220 188 420 208 640 206 S 1000 184 1180 200 S 1380 206 1440 198 V320 H0Z" />
+        <path fill="#25212a" d="M0 270 C 260 236 520 252 760 262 S 1180 234 1440 250 V320 H0Z" />
       </svg>
     </div>
   )
