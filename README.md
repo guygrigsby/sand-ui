@@ -22,7 +22,10 @@ and sand-ui answers only the Tailscale logins given with `-login`, read from the
 sets and a caller cannot forge through it. `make install` takes the box's tailnet name and your
 login from tailscaled; `TS_HOST=` and `TS_LOGIN=` override them, both empty for localhost only.
 
-It listens on `127.0.0.1:7345`, behind serve, because a log holds whatever the agent read. `-addr` moves it,
+Behind serve it listens on `/run/user/<uid>/sand-ui.sock`, mode 0600, rather than loopback TCP:
+anything on the box can send a request to loopback with whatever `Tailscale-User-Login` it likes,
+and only this user and tailscaled can open the socket. With no tailnet it is `127.0.0.1:7345`.
+A log holds whatever the agent read. `-addr` moves it,
 and answers only to `localhost` and IP addresses unless `-host` names more (the box's tailnet
 name, say), so a rebound DNS name cannot reach it on any address.
 `-root` points it at a different sand `remote_dir`. Updates come from file events (fsnotify),

@@ -1,7 +1,9 @@
 package main
 
 import (
+	"context"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -194,4 +196,45 @@ func TestAllowedLogins(t *testing.T) {
 	if rec.Code != 200 {
 		t.Errorf("no -login: %d, want 200", rec.Code)
 	}
+}
+
+// With no -login nothing checks who is calling, so a request a proxy forwarded, which is how
+// tailscale serve delivers one, is refused rather than served to whoever the proxy let in.
+func TestNoLoginRefusesProxied(t *testing.T) {
+	ok := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {})
+	for fwd, want := range map[string]int{"": 200, "100.64.0.9": 403} {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest("GET", "/api/board", nil)
+		if fwd != "" {
+			req.Header.Set("X-Forwarded-For", fwd)
+		}
+		allowedLogins(ok).ServeHTTP(rec, req)
+		if rec.Code != want {
+			t.Errorf("X-Forwarded-For %q: %d, want %d", fwd, rec.Code, want)
+		}
+	}
+}
+
+// A unix: address listens on a socket only its owner can open, replacing a stale one.
+func TestListenUnix(t *testing.T) {
+	sock := filepath.Join(t.TempDir(), "s.sock")
+	os.WriteFile(sock, nil, 0o644) // what a crash leaves behind
+	ln, err := listen("unix:" + sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	st, err := os.Stat(sock)
+	if err != nil || st.Mode()&os.ModeSocket == 0 || st.Mode().Perm() != 0o600 {
+		t.Fatalf("socket %v, err %v; want a 0600 socket", st.Mode(), err)
+	}
+	go http.Serve(ln, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "hi") }))
+	c := http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "unix", sock)
+	}}}
+	res, err := c.Get("http://localhost/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
 }
