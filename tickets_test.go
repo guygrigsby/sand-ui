@@ -327,3 +327,52 @@ func TestAssignmentAudit(t *testing.T) {
 		}
 	}
 }
+
+// An agent asks another for help under help/<id>/, and sand's dispatcher answers it and resumes
+// the agent. The request shows on its ticket, and the agent waits on it until it is resumed.
+func TestAssignmentHelp(t *testing.T) {
+	work := Run{ID: "1", Owner: "o", Repo: "r", Ticket: "PLAT-1", Kind: "work", State: "finished"}
+	helper := Run{ID: "2", Owner: "o", Repo: "r", Ticket: "PLAT-1", Kind: "help", State: "running"}
+	for _, c := range []struct {
+		name    string
+		markers map[string]string
+		runs    []Run
+		state   string
+	}{
+		{"asked", nil, []Run{work}, "asking-help"},
+		{"helper running", map[string]string{"helper.md": "helper: grendel\nrun: 2\nstarted_at: x"}, []Run{helper, work}, "asking-help"},
+		{"answered", map[string]string{"helper.md": "helper: grendel\nrun: 2", "response.md": "helper: grendel\noutcome: finished"}, []Run{work}, "asking-help"},
+		{"resumed", map[string]string{"helper.md": "helper: grendel\nrun: 2", "response.md": "helper: grendel\noutcome: finished", "resumed.md": "run: 3"},
+			[]Run{{ID: "3", Owner: "o", Repo: "r", Ticket: "PLAT-1", Kind: "resume", State: "running"}, work}, "running"},
+		{"refused, resumed", map[string]string{"response.md": "helper: none\noutcome: refused", "resumed.md": "run: none"}, []Run{work}, "idle"},
+	} {
+		root := t.TempDir()
+		writeFile(t, filepath.Join(root, "o", "r", "tickets", "PLAT-1", "ticket.md"), "---\nkey: PLAT-1\nagent: baal\n---\n")
+		dir := filepath.Join(root, "o", "r", "help", "h1")
+		writeFile(t, filepath.Join(dir, "request.md"), "---\nfrom: baal\nto: opus\nticket: PLAT-1\n---\n\nwhy does it hang?\n")
+		writeFile(t, filepath.Join(root, "o", "r", "help", "h2", "request.md"), "---\nfrom: hydra\nto: opus\nticket: PLAT-9\n---\n\nnot this ticket\n")
+		for name, fm := range c.markers {
+			writeFile(t, filepath.Join(dir, name), "---\n"+fm+"\n---\n\nthe answer\n")
+		}
+		got := Assignments(root, c.runs)
+		if len(got) != 1 {
+			t.Fatalf("%s: %d assignments", c.name, len(got))
+		}
+		if got[0].State != c.state {
+			t.Errorf("%s: state %q, want %q", c.name, got[0].State, c.state)
+		}
+		if len(got[0].Help) != 1 {
+			t.Fatalf("%s: help %+v", c.name, got[0].Help)
+		}
+		h := got[0].Help[0]
+		if h.ID != "h1" || h.From != "baal" || h.To != "opus" || h.Question != "why does it hang?" {
+			t.Errorf("%s: request %+v", c.name, h)
+		}
+		if c.markers["response.md"] != "" && h.Answer != "the answer" {
+			t.Errorf("%s: answer %q", c.name, h.Answer)
+		}
+		if c.markers["helper.md"] != "" && (h.Helper != "grendel" || h.HelperRun != "2") {
+			t.Errorf("%s: helper %q run %q", c.name, h.Helper, h.HelperRun)
+		}
+	}
+}

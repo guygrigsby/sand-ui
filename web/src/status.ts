@@ -10,6 +10,7 @@ export function assignmentStatus(a: Assignment, run?: Run): Status {
     case 'queued': return { label: 'Waiting to start', detail: 'Assigned on the Mac, no run yet.', tone: 'queued' }
     case 'failed': return { label: 'Failed', detail: run?.end?.outcome === 'lost' || run?.state === 'lost'
       ? 'Its run vanished without an end: a reboot or a crash.' : 'Its last run failed. The log says why.', tone: 'failed' }
+    case 'asking-help': return askingHelp(a, run)
     case 'auditing': return { label: 'Being audited', detail: run?.activity || 'The audit is reading the branch.', tone: 'running' }
     case 'answering-audit': return { label: 'Answering its audit', detail: run?.activity || 'Resumed with the audit\'s findings.', tone: 'running' }
     case 'audit-failed': return { label: 'Audit failed', detail: 'The audit never produced a report. Its record says why.', tone: 'failed' }
@@ -21,6 +22,17 @@ export function assignmentStatus(a: Assignment, run?: Run): Status {
       return { label: 'Stopped short', detail: 'Finished without a PR description. The log says why.', tone: 'stopped' }
   }
   return { label: a.state, detail: '', tone: 'unknown' }
+}
+
+// askingHelp says where the agent's open help request stands.
+function askingHelp(a: Assignment, run?: Run): Status {
+  const h = a.help?.find(h => !h.resumedRun)
+  const tone = 'running'
+  if (!h) return { label: 'Asking for help', detail: '', tone }
+  if (h.outcome === 'refused') return { label: 'Help refused', detail: h.answer ?? '', tone }
+  if (h.answer) return { label: 'Help answered', detail: `${cap(h.helper ?? '')} answered. The agent resumes next.`, tone }
+  if (h.helper) return { label: 'Asking for help', detail: `${cap(h.helper)} is answering: ${run?.activity || 'started, nothing said yet.'}`, tone }
+  return { label: 'Asking for help', detail: `Asked ${h.to}. The helper starts next.`, tone }
 }
 
 // isReady reports whether sand up would open the assignment's PR: its agent is done, and its

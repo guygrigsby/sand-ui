@@ -8,7 +8,11 @@ export type Assignment = {
   key: string; owner: string; repo: string; summary: string; source: string; agent: string; tier?: string; tierReason?: string
   branch: string; worktree: string; base: string; baseCommit: string; createdAt: string
   description: string; prTitle?: string; publication?: { pr: number; url: string }
-  withdrawal?: { reason: string; withdrawnAt: string }; audit?: Audit; state: string; lastRun?: string; activity: string
+  withdrawal?: { reason: string; withdrawnAt: string }; audit?: Audit; help?: HelpRequest[]; state: string; lastRun?: string; activity: string
+}
+export type HelpRequest = {
+  id: string; from: string; to: string; ticket: string; question: string
+  helper?: string; helperRun?: string; outcome?: string; answer?: string; resumedRun?: string
 }
 export type Audit = { run: string; startedAt: string; outcome?: string; report?: string; resumedRun?: string }
 export type InboxFile = { owner: string; repo: string; name: string; state: string; error?: string; tickets: Ticket[] | null }

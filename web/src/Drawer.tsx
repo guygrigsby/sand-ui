@@ -80,6 +80,19 @@ export default function Drawer({ assignment, run, log, onClose, docked }: {
             {assignment.audit.report && <pre className="prompt">{assignment.audit.report}</pre>}
           </details>
         )}
+        {assignment?.help?.map(h => (
+          <details key={h.id}>
+            <summary>Help: {h.id}</summary>
+            <dl>
+              <dt>Asked</dt><dd>{cap(h.to)}{h.from !== assignment.agent && <span className="muted">, by {cap(h.from)}</span>}</dd>
+              {h.helper && <><dt>Helper</dt><dd>{h.helper === 'none' ? 'None' : cap(h.helper)}{h.helperRun && <span className="mono muted"> {h.helperRun}</span>}</dd></>}
+              {h.outcome && <><dt>Outcome</dt><dd>{h.outcome}</dd></>}
+              {h.resumedRun && <><dt>Resumed in</dt><dd className="mono">{h.resumedRun === 'none' ? 'No session to resume' : h.resumedRun}</dd></>}
+            </dl>
+            <pre className="prompt">{h.question}</pre>
+            {h.answer && <pre className="prompt">{h.answer}</pre>}
+          </details>
+        ))}
         {run && (
           <details>
             <summary>Run</summary>
