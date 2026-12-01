@@ -345,3 +345,8 @@ dialog.task textarea:focus, .field:focus { outline: 2px solid var(--brass-hi); o
 .field { font-family: ui-monospace, monospace; width: 14em; }
 .hint { margin: 0 0 6px; font-size: 13px; }
 dialog.task .row.end { margin-top: 6px; }
+
+/* The model tier sand's triage gave a ticket: a small engraved tag, brighter for the bigger model. */
+.tier { margin-left: 8px; font: 400 11px var(--kufi); letter-spacing: 0.08em; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line); color: var(--sand-dim); }
+.tier.opus { color: var(--brass-hi); border-color: rgb(194 168 112 / 0.5); }
+.tier.sonnet { color: var(--sand); }

@@ -177,7 +177,7 @@ function Lamp({ a, run, selected, onOpen }: { a: Assignment; run?: Run; selected
         <span className="ticket"><span className="key">{a.key}</span> {a.summary}</span>
         <span className="doing">{s.detail}</span>
         <span className="lamp-foot">
-          <span className="mono">{a.repo}</span>
+          <span><span className="mono">{a.repo}</span>{a.tier && <span className={`tier ${a.tier}`} title={a.tierReason}>{cap(a.tier)}</span>}</span>
           {run && live(run.state) && <span className={isQuiet(run) ? 'warn' : ''}>{age(run.startedAt)}{run.loggedAt && `, stirred ${age(run.loggedAt)} ago`}</span>}
           {run && !live(run.state) && run.end && <span>ended {age(run.end.endedAt)} ago</span>}
         </span>

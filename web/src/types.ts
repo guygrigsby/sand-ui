@@ -5,7 +5,7 @@ export type Run = {
   end: RunEnd | null; state: string; activity: string; loggedAt?: string
 }
 export type Assignment = {
-  key: string; owner: string; repo: string; summary: string; source: string; agent: string
+  key: string; owner: string; repo: string; summary: string; source: string; agent: string; tier?: string; tierReason?: string
   branch: string; worktree: string; base: string; baseCommit: string; createdAt: string
   description: string; prTitle?: string; publication?: { pr: number; url: string }
   withdrawal?: { reason: string; withdrawnAt: string }; state: string; lastRun?: string; activity: string

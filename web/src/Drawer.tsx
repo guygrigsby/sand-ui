@@ -34,6 +34,7 @@ export default function Drawer({ assignment, run, log, onClose, docked }: {
             <div className="drawer-sub">
               <span className={`state ${tone}`}>{label}</span>
               {assignment && <span><span className="key">{assignment.key}</span> {assignment.summary}</span>}
+              {assignment?.tier && <span className={`tier ${assignment.tier}`} title={assignment.tierReason}>{cap(assignment.tier)}</span>}
               {!assignment && run && <span>{run.owner}/{run.repo}{run.ticket && <> · <span className="key">{run.ticket}</span></>}</span>}
             </div>
           </div>
@@ -60,6 +61,7 @@ export default function Drawer({ assignment, run, log, onClose, docked }: {
               <dt>Worktree</dt><dd className="mono">{assignment.worktree}</dd>
               <dt>From</dt><dd className="mono">{assignment.base} at {assignment.baseCommit.slice(0, 12)}</dd>
               <dt>Assigned</dt><dd>{age(assignment.createdAt)} ago, from a {assignment.source}</dd>
+              {assignment.tier && <><dt>Model</dt><dd>{cap(assignment.tier)}{assignment.tierReason && <span className="muted">: {assignment.tierReason}</span>}</dd></>}
               {assignment.prTitle && <><dt>PR title</dt><dd>{assignment.prTitle}</dd></>}
               {assignment.withdrawal && <><dt>Withdrawn</dt><dd>{assignment.withdrawal.reason}</dd></>}
             </dl>

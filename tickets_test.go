@@ -31,6 +31,10 @@ func TestAssignments(t *testing.T) {
 			"\nsource: csv\nagent: "+agent+"\nbranch: guy/"+key+"-x\nworktree: /w\nbase: origin/main\nbase_commit: abc\ncreated_at: "+at+"\n---\n\nthe body\n")
 	}
 	ticket("PLAT-1", "baal", "2026-11-30T01:00:00Z")
+	// sand's triage picks a model tier for each ticket and says why.
+	if b, err := os.ReadFile(filepath.Join(tickets, "PLAT-1", "ticket.md")); err == nil {
+		os.WriteFile(filepath.Join(tickets, "PLAT-1", "ticket.md"), []byte(strings.Replace(string(b), "agent: baal\n", "agent: baal\ntier: opus\ntier_reason: cross-cutting auth change\n", 1)), 0o644)
+	}
 	ticket("PLAT-2", "grendel", "2026-11-30T02:00:00Z")
 	ticket("PLAT-3", "hydra", "2026-11-30T03:00:00Z")
 	ticket("PLAT-4", "kraken", "2026-11-30T04:00:00Z")
@@ -59,6 +63,9 @@ func TestAssignments(t *testing.T) {
 		if a.Key != w.key || a.Agent != w.agent || a.State != w.state || a.LastRun != w.lastRun {
 			t.Errorf("%d = %s %s %s run %q, want %+v", i, a.Key, a.Agent, a.State, a.LastRun, w)
 		}
+	}
+	if got[3].Tier != "opus" || got[3].TierReason != "cross-cutting auth change" {
+		t.Errorf("tier = %q %q", got[3].Tier, got[3].TierReason)
 	}
 	if got[3].PRTitle != "Do one" || got[3].Description != "the body" || got[3].Branch != "guy/PLAT-1-x" {
 		t.Errorf("PLAT-1 = %+v", got[3])

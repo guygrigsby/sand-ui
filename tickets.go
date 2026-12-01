@@ -21,6 +21,8 @@ type Assignment struct {
 	Summary     string       `json:"summary" yaml:"summary"`
 	Source      string       `json:"source" yaml:"source"`
 	Agent       string       `json:"agent" yaml:"agent"`
+	Tier        string       `json:"tier,omitempty" yaml:"tier"`              // the model tier sand's triage gave it: opus, sonnet or haiku
+	TierReason  string       `json:"tierReason,omitempty" yaml:"tier_reason"` // triage's words for why
 	Branch      string       `json:"branch" yaml:"branch"`
 	Worktree    string       `json:"worktree" yaml:"worktree"`
 	Base        string       `json:"base" yaml:"base"`
