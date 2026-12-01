@@ -107,8 +107,10 @@ func Assignments(root string, runs []Run) []Assignment {
 }
 
 // assignmentState follows the state machine in sand's tickets spec: withdrawn once withdrawn,
-// queued before its first run, then from its last run: running, idle after it finished or was
-// stopped, failed after it failed or was lost. runs is newest first, so the first match is last.
+// queued before its agent's first run, then from that agent's last run: running, idle after it
+// finished or was stopped, failed after it failed or was lost. Help and audit runs are other
+// agents working in its worktree, so they set the last run shown but not the state. runs is
+// newest first, so the first match is last.
 func assignmentState(a *Assignment, runs []Run) string {
 	if a.Withdrawal != nil {
 		return "withdrawn"
@@ -117,7 +119,12 @@ func assignmentState(a *Assignment, runs []Run) string {
 		if r.Ticket != a.Key || r.Owner != a.Owner || r.Repo != a.Repo {
 			continue
 		}
-		a.LastRun, a.Activity = r.ID, r.Activity
+		if a.LastRun == "" {
+			a.LastRun, a.Activity = r.ID, r.Activity
+		}
+		if r.Kind == "help" || r.Kind == "audit" {
+			continue
+		}
 		switch r.State {
 		case "finished", "stopped":
 			return "idle"

@@ -255,3 +255,30 @@ func TestInboxNameIsOneSandTakes(t *testing.T) {
 		}
 	}
 }
+
+// A ticket's help and audit runs are other agents in its worktree: they say what is happening on
+// the ticket, not how its own agent stands.
+func TestAssignmentStateFollowsItsAgent(t *testing.T) {
+	run := func(id, kind, state string) Run {
+		return Run{ID: id, Owner: "o", Repo: "r", Ticket: "PLAT-1", Kind: kind, State: state, Activity: "doing " + id}
+	}
+	for _, c := range []struct {
+		name  string
+		runs  []Run
+		state string
+	}{
+		{"agent finished, audit failed", []Run{run("2", "audit", "failed"), run("1", "work", "finished")}, "idle"},
+		{"agent finished, helper running", []Run{run("2", "help", "running"), run("1", "work", "finished")}, "idle"},
+		{"agent resumed and running", []Run{run("3", "resume", "running"), run("2", "help", "finished"), run("1", "work", "finished")}, "running"},
+		{"agent failed, audit finished", []Run{run("2", "audit", "finished"), run("1", "work", "failed")}, "failed"},
+		{"only a helper", []Run{run("1", "help", "running")}, "queued"},
+	} {
+		a := Assignment{Key: "PLAT-1", Owner: "o", Repo: "r"}
+		if got := assignmentState(&a, c.runs); got != c.state {
+			t.Errorf("%s: state %q, want %q", c.name, got, c.state)
+		}
+		if a.LastRun != c.runs[0].ID || a.Activity != c.runs[0].Activity {
+			t.Errorf("%s: last run %q %q, want the newest on the ticket", c.name, a.LastRun, a.Activity)
+		}
+	}
+}
