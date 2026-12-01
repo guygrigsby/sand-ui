@@ -23,13 +23,15 @@ func TestRequestPublish(t *testing.T) {
 		{"no PR description", map[string]string{}, http.StatusConflict},
 		{"withdrawn", map[string]string{"pr-description.md": "d", "withdrawn.md": "---\nreason: x\n---\n"}, http.StatusConflict},
 		{"merged", map[string]string{"pr-description.md": "d", "merged.md": "---\npr: x\n---\n"}, http.StatusConflict},
+		{"asked while the Mac's dialog may still be up", map[string]string{"pr-description.md": "d",
+			"publish-request.md": "---\nrequested_at: " + time.Now().Add(-15*time.Minute).UTC().Format(time.RFC3339) + "\n---\n"}, http.StatusConflict},
 		{"asked a minute ago", map[string]string{"pr-description.md": "d",
 			"publish-request.md": "---\nrequested_at: " + time.Now().Add(-time.Minute).UTC().Format(time.RFC3339) + "\n---\n"}, http.StatusConflict},
 		{"asked, then answered", map[string]string{"pr-description.md": "d",
 			"publish-request.md": "---\nrequested_at: " + time.Now().Add(-2*time.Minute).UTC().Format(time.RFC3339) + "\n---\n",
 			"publish.md":         "---\noutcome: declined\nat: " + time.Now().Add(-time.Minute).UTC().Format(time.RFC3339) + "\n---\n"}, 0},
 		{"asked long ago, never answered", map[string]string{"pr-description.md": "d",
-			"publish-request.md": "---\nrequested_at: " + time.Now().Add(-11*time.Minute).UTC().Format(time.RFC3339) + "\n---\n"}, 0},
+			"publish-request.md": "---\nrequested_at: " + time.Now().Add(-21*time.Minute).UTC().Format(time.RFC3339) + "\n---\n"}, 0},
 	} {
 		root := t.TempDir()
 		dir := filepath.Join(root, "o", "r", "tickets", "PLAT-1")

@@ -27,9 +27,11 @@ type PublishRecord struct {
 	Why     string `json:"why,omitempty" yaml:"-"` // the end of sand up's output when it failed
 }
 
-// publishWait is how long a request can wait for the Mac. The Mac shows one dialog per ticket in
-// that time and drops a repeat unanswered, so a request older than this is never answered.
-const publishWait = 10 * time.Minute
+// publishWait is how long a request can wait for the Mac's answer: the event reaching the Mac,
+// then its dialog, which waits up to ten minutes before it counts as declined. The Mac drops a
+// second request for a ticket within ten minutes of a dialog, so asking again before then would
+// leave the first answer looking older than the new request, and the new one unanswered.
+const publishWait = 20 * time.Minute
 
 // readPublish reads a ticket directory's request and the Mac's answer, either nil when absent.
 func readPublish(rt *os.Root, dir string) (*PublishRequest, *PublishRecord) {
