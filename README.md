@@ -7,16 +7,17 @@ with its log as it grows. It reads the files sand already writes under
 sand's tickets spec does. A run with no `end.md` is running while its systemd unit is up and lost
 when the unit is gone.
 
-It writes three things, and stops one. Withdrawing an agent from its inspector stops its run if one
-is going: a unit named the way sand names its own and carrying the ticket in its `SAND_TICKET`
-environment, which sand sets when it starts the unit and an agent cannot change. Then it
-writes `tickets/<KEY>/withdrawn.md` with your reason; the worktree and branch stay. A ticket still
-waiting in the inbox can be removed from its CSV, the other rows kept byte for byte. And it adds CSVs
-to the inbox: A Jira CSV dropped on the Tickets page is checked against the same rules
-`sand new` applies and shown ticket by ticket, each with a checkbox. Adding it writes
+It writes three things, and stops one. Withdrawing an agent from its inspector stops its run if
+one is going: a unit named the way sand names its own and carrying the ticket in its `SAND_TICKET`
+environment, which sand sets when it starts the unit and an agent cannot change. Then it writes
+`tickets/<KEY>/withdrawn.md` with your reason; the worktree and branch stay. A ticket still
+waiting in the inbox can be removed from its CSV, the other rows kept byte for byte. And it adds
+CSVs to the inbox: A Jira CSV dropped on the Tickets page is checked against the same rules `sand
+new` applies and shown ticket by ticket, each with a checkbox. Adding it writes
 `<owner>/<repo>/inbox/<UTC time>-<name>.csv` on the box: the header and the picked rows, each byte
-for byte as uploaded, or the whole file when every ticket is picked. Nothing is sent anywhere. The box cannot reach the Mac, so the Mac takes the inbox: from any
-directory there, `sand new --inbox` takes every repo's inbox at once, lists each waiting CSV's tickets, asks, assigns the ones you
+for byte as uploaded, or the whole file when every ticket is picked. Nothing is sent anywhere. The
+box cannot reach the Mac, so the Mac takes the inbox: from any directory there, `sand new --inbox`
+takes every repo's inbox at once, lists each waiting CSV's tickets, asks, assigns the ones you
 confirm, and moves the file to `inbox/done/`, or to `inbox/rejected/` with an `.error` beside it
 when you decline it or it does not parse. The page shows which.
 
