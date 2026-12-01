@@ -7,7 +7,7 @@ with its log as it grows. It reads the files sand already writes under
 sand's tickets spec does. A run with no `end.md` is running while its systemd unit is up and lost
 when the unit is gone.
 
-It writes three things, and stops one. Withdrawing an agent from its inspector stops its run if
+It writes five things, and stops one. Withdrawing an agent from its inspector stops its run if
 one is going: a unit named the way sand names its own and carrying the ticket in its `SAND_TICKET`
 environment, which sand sets when it starts the unit and an agent cannot change. Then it writes
 `tickets/<KEY>/withdrawn.md` with your reason; the worktree and branch stay. A ticket still
@@ -20,6 +20,13 @@ box cannot reach the Mac, so the Mac takes the inbox: from any directory there, 
 takes every repo's inbox at once, lists each waiting CSV's tickets, asks, assigns the ones you
 confirm, and moves the file to `inbox/done/`, or to `inbox/rejected/` with an `.error` beside it
 when you decline it or it does not parse. The page shows which.
+
+An agent can ask you a question with a help request `to: operator`. The page shows it under
+Needs you, and your answer is written as the request's `response.md`. The page then starts sand's
+dispatcher once, and the dispatcher resumes the agent with your answer. The page answers only a
+question from the agent on a ticket that is still assigned, and only the first answer. A withdrawn
+ticket can be reinstated from its inspector. This sets `withdrawn.md` aside as
+`withdrawn.reinstated-<UTC time>.md`, keeping the record, and starts the dispatcher once.
 
 The Tickets page's One-off task button takes requirements typed on the page instead of a CSV: the
 first line is the summary, all of it the description. A Jira key like `APER-123` is kept; with
@@ -39,7 +46,9 @@ login from tailscaled; `TS_HOST=` and `TS_LOGIN=` override them, both empty for 
 
 Behind serve it listens on `/run/user/<uid>/sand-ui.sock`, mode 0600, rather than loopback TCP:
 anything on the box can send a request to loopback with whatever `Tailscale-User-Login` it likes,
-and only this user and tailscaled can open the socket. With no tailnet it is `127.0.0.1:7345`.
+and only this user and tailscaled can open the socket. The agents run as this user, so the
+login check keeps out the rest of the tailnet, not them. They can write every file the page reads
+or writes anyway. With no tailnet it is `127.0.0.1:7345`.
 A log holds whatever the agent read. `-addr` moves it,
 and answers only to `localhost` and IP addresses unless `-host` names more (the box's tailnet
 name, say), so a rebound DNS name cannot reach it on any address.
