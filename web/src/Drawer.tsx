@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
-import { age, assignmentStatus, cap, checkLabel, dispatchError, isQuiet, isReady, olderAnswer, question } from './status'
+import { Fragment, useEffect, useRef, useState } from 'react'
+import { age, assignmentStatus, canRetry, cap, checkLabel, dispatchError, isQuiet, isReady, olderAnswer, question } from './status'
 import type { Assignment, HelpRequest, LogLine, Run } from './types'
 import { act } from './api'
 import { Command } from './ui'
@@ -51,6 +51,7 @@ export default function Drawer({ assignment, run, log, onClose, docked }: {
 
         <Actions assignment={assignment} run={run} />
         {assignment && isReady(assignment) && <Up a={assignment} />}
+        {assignment && canRetry(assignment) && <RetryButton a={assignment} />}
         {assignment && question(assignment) && <Answer key={question(assignment)!.id} a={assignment} h={question(assignment)!} />}
         {assignment?.state === 'stuck' && <pre className="prompt">{dispatchError(assignment)?.error}</pre>}
 
@@ -97,6 +98,14 @@ export default function Drawer({ assignment, run, log, onClose, docked }: {
             {h.answer && <pre className="prompt">{h.answer}</pre>}
           </details>
         ))}
+        {assignment && [...(assignment.retries ?? []), ...(assignment.help ?? []).flatMap(h => h.retries ?? [])].length > 0 && (
+          <details>
+            <summary>Retries</summary>
+            <dl>{[...(assignment.retries ?? []), ...(assignment.help ?? []).flatMap(h => h.retries ?? [])]
+              .sort((x, y) => y.retriedAt.localeCompare(x.retriedAt))
+              .map(r => <Fragment key={r.retriedAt}><dt>{age(r.retriedAt)} ago</dt><dd>{r.outcome}{r.run && <span className="mono muted"> {r.run}</span>}</dd></Fragment>)}</dl>
+          </details>
+        )}
         {run && (
           <details>
             <summary>Run</summary>
@@ -176,6 +185,26 @@ function Answer({ a, h }: { a: Assignment; h: HelpRequest }) {
         <button type="submit" className="primary" disabled={busy || !text.trim()}>{busy ? 'Sending…' : `Answer ${cap(h.from)}`}</button>
       </div>
     </form>
+  )
+}
+
+// RetryButton asks sand's dispatcher to redo the failed step. The dispatcher works out which
+// step that is and keeps the failed attempt's files beside the new one.
+function RetryButton({ a }: { a: Assignment }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const retry = async () => {
+    setBusy(true); setError('')
+    const why = await act(`/api/retry/${a.owner}/${a.repo}/${a.key}`)
+    setBusy(false)
+    if (why) setError(why)
+  }
+  return (
+    <div className="withdraw">
+      <button type="button" className="primary" disabled={busy} onClick={retry}>{busy ? 'Asking…' : 'Retry the failed step'}</button>
+      <p className="muted">sand's dispatcher redoes the step that failed. The failed attempt's record stays beside it.</p>
+      {error && <p className="error" role="alert">{error}</p>}
+    </div>
   )
 }
 

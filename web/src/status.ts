@@ -10,6 +10,7 @@ export function assignmentStatus(a: Assignment, run?: Run): Status {
     case 'queued': return { label: 'Waiting to start', detail: 'Assigned on the Mac, no run yet.', tone: 'queued' }
     case 'failed': return { label: 'Failed', detail: run?.end?.outcome === 'lost' || run?.state === 'lost'
       ? 'Its run vanished without an end: a reboot or a crash.' : 'Its last run failed. The log says why.', tone: 'failed' }
+    case 'retrying': return { label: 'Retrying', detail: 'Waiting for the dispatcher to redo the failed step. A running agent holds it until its run ends.', tone: 'running' }
     case 'stuck': return { label: 'Stuck', detail: dispatchError(a)?.error.split('\n')[0] ?? '', tone: 'failed' }
     case 'asking-help': return askingHelp(a, run)
     case 'auditing': return { label: 'Being audited', detail: run?.activity || 'The audit is reading the branch.', tone: 'running' }
@@ -60,6 +61,9 @@ export const dispatchError = (a: Assignment) => a.dispatchError ?? a.help?.find(
 // question is the assignment's question to the operator still waiting for an answer.
 export const question = (a: Assignment) => a.state === 'asking-help' ? a.help?.find(h => h.to === 'operator' && !h.outcome && !h.resumedRun) : undefined
 
+// canRetry reports whether the assignment has a failed step the dispatcher can redo.
+export const canRetry = (a: Assignment) => ['failed', 'stuck', 'audit-failed', 'peer-review-failed'].includes(a.state)
+
 // isReady reports whether sand up would open the assignment's PR: its agent is done, and its
 // branch checks' findings each went back to the agent, and those runs finished.
 export const isReady = (a: Assignment) => a.state === 'idle' && !!a.prTitle && !a.publication && !missingCheck(a)
@@ -87,15 +91,15 @@ export function needs(b: Board): Need[] {
     const run = a.lastRun ? byKey.get(runKey({ ...a, id: a.lastRun })) : undefined
     const open = run ? `run:${runKey(run)}` : undefined
     const who = `${cap(a.agent)} on ${a.key}`
-    if (a.state === 'failed') out.push({ id: `f-${a.key}`, title: `${who} failed`, action: 'Read the log, then start it again from the Mac.', open })
+    if (a.state === 'failed') out.push({ id: `f-${a.key}`, title: `${who} failed`, action: 'Read the log, then Retry it from its inspector.', open })
     const q = question(a)
     if (q) out.push({ id: `q-${a.key}-${q.id}`, title: `${who} asks you`, action: q.question.split('\n')[0], open })
     if (a.state === 'stuck')
-      out.push({ id: `d-${a.key}`, title: `${who} is stuck`, action: 'The box\'s dispatcher cannot take its next step. Fix what it says, then run it again from the Mac:', command: 'sand dispatch', open })
+      out.push({ id: `d-${a.key}`, title: `${who} is stuck`, action: 'The box\'s dispatcher cannot take its next step. Fix what it says, then Retry it from its inspector.', open })
     for (const n of Object.keys(checkLabels)) {
       const l = checkLabel(n)
       if (a.state === `${n}-failed`)
-        out.push({ id: `a-${n}-${a.key}`, title: `${cap(a.agent)}'s ${l} of ${a.key} failed`, action: 'Its record says why. Fix that, then run it again from the Mac:', command: 'sand dispatch', open })
+        out.push({ id: `a-${n}-${a.key}`, title: `${cap(a.agent)}'s ${l} of ${a.key} failed`, action: 'Its record says why. Fix that, then Retry it from its inspector.', open })
       if (a.state === `${n}-forged`)
         out.push({ id: `g-${n}-${a.key}`, title: `${cap(a.agent)}'s ${l} of ${a.key} is not on record`, action: `sand up will not open its PR. Delete ${n}-run.md, ${n}.md and ${n}-resumed.md in tickets/${a.key}/, then run it again from the Mac:`, command: 'sand dispatch', open })
     }

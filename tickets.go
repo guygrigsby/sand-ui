@@ -38,6 +38,9 @@ type Assignment struct {
 	Withdrawal     *Withdrawal     `json:"withdrawal,omitempty" yaml:"-"`
 	Merge          *Merge          `json:"merge,omitempty" yaml:"-"`
 	PublishRequest *PublishRequest `json:"publishRequest,omitempty" yaml:"-"`
+	RetryRequest   *RetryRequest   `json:"retryRequest,omitempty" yaml:"-"`
+	Retries        []Retry         `json:"retries,omitempty" yaml:"-"`
+	agentRun       string          // the id of the agent's own last run, set with State
 	PublishRecord  *PublishRecord  `json:"publishRecord,omitempty" yaml:"-"`
 	Checks         []BranchCheck   `json:"checks,omitempty" yaml:"-"`
 	Help           []HelpRequest   `json:"help,omitempty" yaml:"-"`
@@ -108,6 +111,8 @@ type HelpRequest struct {
 	ResumedRun    string         `json:"resumedRun,omitempty" yaml:"-"` // the asker's resume run, or none with no session
 	DispatchError *DispatchError `json:"dispatchError,omitempty" yaml:"-"`
 	Notified      bool           `json:"notified,omitempty" yaml:"-"` // asked.md: the Mac was told of a question to the operator
+	RetryRequest  *RetryRequest  `json:"retryRequest,omitempty" yaml:"-"`
+	Retries       []Retry        `json:"retries,omitempty" yaml:"-"`
 }
 
 // DispatchError is dispatch-error.md: a step sand's dispatcher cannot take, kept until it goes
@@ -171,6 +176,7 @@ func Assignments(root string, runs []Run) []Assignment {
 			}
 		}
 		a.PublishRequest, a.PublishRecord = readPublish(rt, dir)
+		a.RetryRequest, a.Retries = readRetries(rt, dir)
 		if f, ok := readTail(rt, path.Join(dir, "merged.md"), recordLimit); ok {
 			var m Merge
 			if _, ok := frontMatter(f, &m); ok {
@@ -272,6 +278,7 @@ func helpRequests(rt *os.Root) map[string][]HelpRequest {
 			}
 		}
 		h.DispatchError = readDispatchError(rt, dir)
+		h.RetryRequest, h.Retries = readRetries(rt, dir)
 		if _, err := rt.Lstat(path.Join(dir, "asked.md")); err == nil {
 			h.Notified = true
 		}
@@ -355,7 +362,8 @@ func readDispatchError(rt *os.Root, dir string) *DispatchError {
 // queued before its agent's first run, then from that agent's last run: running, idle after it
 // finished or was stopped, failed after it failed or was lost. Help and branch check runs are
 // other agents working in its worktree, so they set the last run shown but not the state. While
-// the agent is not running, a step the dispatcher cannot take says stuck, and a help request not
+// the agent is not running, a retry no dispatch has taken says retrying, a step the dispatcher
+// cannot take says stuck, and a help request not
 // yet resumed says asking-help. Else each branch check in turn says it runs, failed, is forged,
 // or is answering until its resume run finishes, the same gate sand up waits on. runs is newest
 // first, so the first match is last.
@@ -370,6 +378,7 @@ func assignmentState(a *Assignment, runs []Run) string {
 		}
 		if !otherAgentKind(r.Kind) {
 			own = &runs[i]
+			a.agentRun = r.ID
 			break
 		}
 	}
@@ -386,6 +395,14 @@ func assignmentState(a *Assignment, runs []Run) string {
 			}
 		}
 		return stateRunning
+	}
+	if a.RetryRequest != nil {
+		return "retrying"
+	}
+	for _, h := range a.Help {
+		if h.RetryRequest != nil {
+			return "retrying"
+		}
 	}
 	if a.DispatchError != nil {
 		return "stuck"
