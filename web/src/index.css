@@ -73,7 +73,6 @@ body { margin: 0; min-height: 100vh; }
 .badge.alert { background: var(--carnelian); color: #1a0806; }
 .badge.fire { background: rgb(214 150 96 / 0.22); color: var(--fire); }
 .sidebar .nav-heading { font: 400 11px var(--kufi); letter-spacing: 0.16em; text-transform: uppercase; color: var(--brass); margin: 18px 10px 4px; display: block; }
-.sidebar .nav-heading::after { display: none; }
 .repos .nav-item { font: 400 13px system-ui, sans-serif; padding: 6px 10px; letter-spacing: 0; }
 .owner { color: var(--sand-dim); opacity: 0.7; }
 .dot { width: 7px; height: 7px; border-radius: 50%; background: rgb(232 211 169 / 0.25); flex: none; }
