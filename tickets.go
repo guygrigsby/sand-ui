@@ -36,6 +36,7 @@ type Assignment struct {
 	PRTitle       string         `json:"prTitle,omitempty" yaml:"-"`
 	Publication   *Publication   `json:"publication,omitempty" yaml:"-"`
 	Withdrawal    *Withdrawal    `json:"withdrawal,omitempty" yaml:"-"`
+	Merge         *Merge         `json:"merge,omitempty" yaml:"-"`
 	Checks        []BranchCheck  `json:"checks,omitempty" yaml:"-"`
 	Help          []HelpRequest  `json:"help,omitempty" yaml:"-"`
 	DispatchError *DispatchError `json:"dispatchError,omitempty" yaml:"-"`
@@ -50,6 +51,14 @@ type Publication struct {
 	URL         string `json:"url" yaml:"url"`
 	Head        string `json:"head" yaml:"head"`
 	PublishedAt string `json:"publishedAt" yaml:"published_at"`
+}
+
+// Merge is merged.md: the ticket's PR merged, and the Mac removed its worktree and branch. The
+// assignment is over and its agent is free.
+type Merge struct {
+	PR       string `json:"pr" yaml:"pr"`
+	Head     string `json:"head" yaml:"head"`
+	MergedAt string `json:"mergedAt" yaml:"merged_at"`
 }
 
 // Withdrawal is withdrawn.md: the operator ended the assignment.
@@ -96,6 +105,7 @@ type HelpRequest struct {
 	Answer        string         `json:"answer,omitempty" yaml:"-"`
 	ResumedRun    string         `json:"resumedRun,omitempty" yaml:"-"` // the asker's resume run, or none with no session
 	DispatchError *DispatchError `json:"dispatchError,omitempty" yaml:"-"`
+	Notified      bool           `json:"notified,omitempty" yaml:"-"` // asked.md: the Mac was told of a question to the operator
 }
 
 // DispatchError is dispatch-error.md: a step sand's dispatcher cannot take, kept until it goes
@@ -156,6 +166,12 @@ func Assignments(root string, runs []Run) []Assignment {
 			var w Withdrawal
 			if _, ok := frontMatter(f, &w); ok {
 				a.Withdrawal = &w
+			}
+		}
+		if f, ok := readTail(rt, path.Join(dir, "merged.md"), recordLimit); ok {
+			var m Merge
+			if _, ok := frontMatter(f, &m); ok {
+				a.Merge = &m
 			}
 		}
 		for _, bc := range branchChecks {
@@ -253,6 +269,9 @@ func helpRequests(rt *os.Root) map[string][]HelpRequest {
 			}
 		}
 		h.DispatchError = readDispatchError(rt, dir)
+		if _, err := rt.Lstat(path.Join(dir, "asked.md")); err == nil {
+			h.Notified = true
+		}
 		key := path.Join(parts[0], parts[1], h.Ticket)
 		out[key] = append(out[key], h)
 	}
@@ -328,7 +347,8 @@ func readDispatchError(rt *os.Root, dir string) *DispatchError {
 	return &e
 }
 
-// assignmentState follows the state machine in sand's tickets spec: withdrawn once withdrawn,
+// assignmentState follows the state machine in sand's tickets spec: merged once merged, withdrawn
+// once withdrawn,
 // queued before its agent's first run, then from that agent's last run: running, idle after it
 // finished or was stopped, failed after it failed or was lost. Help and branch check runs are
 // other agents working in its worktree, so they set the last run shown but not the state. While
@@ -337,9 +357,6 @@ func readDispatchError(rt *os.Root, dir string) *DispatchError {
 // or is answering until its resume run finishes, the same gate sand up waits on. runs is newest
 // first, so the first match is last.
 func assignmentState(a *Assignment, runs []Run) string {
-	if a.Withdrawal != nil {
-		return "withdrawn"
-	}
 	var own *Run
 	for i, r := range runs {
 		if r.Ticket != a.Key || r.Owner != a.Owner || r.Repo != a.Repo {
@@ -352,6 +369,12 @@ func assignmentState(a *Assignment, runs []Run) string {
 			own = &runs[i]
 			break
 		}
+	}
+	switch {
+	case a.Merge != nil:
+		return "merged"
+	case a.Withdrawal != nil:
+		return "withdrawn"
 	}
 	if own != nil && own.State == stateRunning {
 		for _, c := range a.Checks {

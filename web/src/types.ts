@@ -8,11 +8,11 @@ export type Assignment = {
   key: string; owner: string; repo: string; summary: string; source: string; agent: string; tier?: string; tierReason?: string
   branch: string; worktree: string; base: string; baseCommit: string; createdAt: string
   description: string; prTitle?: string; publication?: { pr: number; url: string }
-  withdrawal?: { reason: string; withdrawnAt: string }; checks?: BranchCheck[]; help?: HelpRequest[]; dispatchError?: DispatchError; state: string; lastRun?: string; activity: string
+  withdrawal?: { reason: string; withdrawnAt: string }; merge?: { pr: string; head: string; mergedAt: string }; checks?: BranchCheck[]; help?: HelpRequest[]; dispatchError?: DispatchError; state: string; lastRun?: string; activity: string
 }
 export type HelpRequest = {
   id: string; from: string; to: string; ticket: string; question: string
-  helper?: string; helperRun?: string; outcome?: string; answer?: string; resumedRun?: string; dispatchError?: DispatchError
+  helper?: string; helperRun?: string; outcome?: string; answer?: string; resumedRun?: string; dispatchError?: DispatchError; notified?: boolean
 }
 export type DispatchError = { at: string; error: string }
 export type BranchCheck = { name: string; run: string; startedAt: string; outcome?: string; report?: string; resumedRun?: string; forged?: boolean }

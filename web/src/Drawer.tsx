@@ -109,7 +109,7 @@ export default function Drawer({ assignment, run, log, onClose, docked }: {
             <pre className="prompt">{run.prompt}</pre>
           </details>
         )}
-        {assignment && assignment.state !== 'withdrawn' && <Withdraw a={assignment} running={run?.state === 'running'} />}
+        {assignment && assignment.state !== 'withdrawn' && assignment.state !== 'merged' && <Withdraw a={assignment} running={run?.state === 'running'} />}
         {assignment?.state === 'withdrawn' && <Reinstate a={assignment} />}
       </aside>
     </div>
@@ -168,6 +168,7 @@ function Answer({ a, h }: { a: Assignment; h: HelpRequest }) {
       <label htmlFor="answer">{cap(h.from)} asks you, on <span className="key">{h.ticket}</span>:</label>
       <pre className="prompt">{h.question}</pre>
       <textarea id="answer" rows={4} value={text} onChange={e => setText(e.target.value)} required />
+      {h.notified && <p className="muted">The Mac was told of this question.</p>}
       <p className="muted">Your answer resumes {cap(h.from)}'s session as its next prompt. The question is the agent's words, so judge them as such.</p>
       {error && <p className="error" role="alert">{error}</p>}
       <div className="row end">
@@ -214,6 +215,10 @@ function Reinstate({ a }: { a: Assignment }) {
   )
 }
 
+// https is url when it is an https link, else nothing: a PR link comes from a file an agent can
+// write, so it must not be a script or another scheme.
+const https = (url?: string) => url?.startsWith('https://') ? url : undefined
+
 // Actions are the commands this state calls for, on whichever machine runs them.
 function Actions({ assignment, run }: { assignment?: Assignment; run?: Run }) {
   const items: { text: string; where: string; why: string }[] = []
@@ -221,8 +226,10 @@ function Actions({ assignment, run }: { assignment?: Assignment; run?: Run }) {
     items.push({ text: 'sand up', where: 'Mac', why: 'Signs, pushes and opens the draft PR.' })
   if (run?.state === 'running')
     items.push({ text: `systemctl --user stop ${run.unit}`, where: 'box', why: 'Stops this run. Its log stays.' })
+  if (assignment?.merge)
+    return <p className="actions"><a href={https(assignment.merge.pr)} target="_blank" rel="noreferrer">Open the merged PR on GitHub</a></p>
   if (assignment?.publication)
-    return <p className="actions"><a href={assignment.publication.url} target="_blank" rel="noreferrer">Open PR #{assignment.publication.pr} on GitHub</a></p>
+    return <p className="actions"><a href={https(assignment.publication.url)} target="_blank" rel="noreferrer">Open PR #{assignment.publication.pr} on GitHub</a></p>
   if (items.length === 0) return null
   return (
     <ul className="actions">

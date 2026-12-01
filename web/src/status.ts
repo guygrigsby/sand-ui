@@ -26,6 +26,7 @@ export function assignmentStatus(a: Assignment, run?: Run): Status {
       const l = checkLabel(a.state.replace(/-forged$/, ''))
       return { label: `${cap(l)} not on record`, detail: `Its ${l} files name no ${l} the box's dispatcher ran.`, tone: 'failed' }
     }
+    case 'merged': return { label: 'Merged', detail: 'Its PR merged, and its agent is free.', tone: 'finished' }
     case 'withdrawn': return { label: 'Withdrawn', detail: a.withdrawal?.reason ?? '', tone: 'withdrawn' }
     case 'idle':
       if (a.publication) return { label: `PR #${a.publication.pr} open`, detail: a.prTitle ?? '', tone: 'finished' }

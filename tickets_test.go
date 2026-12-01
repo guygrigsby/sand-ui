@@ -523,3 +523,27 @@ func check(a Assignment, name string) *BranchCheck {
 	}
 	return nil
 }
+
+// The Mac records merged.md when the ticket's PR merges and it has removed the worktree and
+// branch: the assignment is over, and its agent is free.
+func TestAssignmentMerged(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "o", "r", "tickets", "PLAT-1")
+	writeFile(t, filepath.Join(dir, "ticket.md"), "---\nkey: PLAT-1\nagent: baal\n---\n")
+	writeFile(t, filepath.Join(dir, "merged.md"), "---\npr: https://github.com/o/r/pull/7\nhead: abc\nmerged_at: 2026-12-01T18:00:00Z\n---\n")
+	writeFile(t, filepath.Join(root, "o", "r", "help", "h1", "request.md"), "---\nfrom: baal\nto: operator\nticket: PLAT-1\n---\n\nq\n")
+	writeFile(t, filepath.Join(root, "o", "r", "help", "h1", "asked.md"), "---\nevent: question.asked\n---\n")
+	got := Assignments(root, []Run{{ID: "1", Owner: "o", Repo: "r", Ticket: "PLAT-1", Kind: "work", State: "running"}})
+	if got[0].State != "merged" {
+		t.Errorf("state %q, want merged", got[0].State)
+	}
+	if m := got[0].Merge; m == nil || m.PR != "https://github.com/o/r/pull/7" || m.MergedAt == "" {
+		t.Errorf("merge %+v", m)
+	}
+	if got[0].LastRun != "1" {
+		t.Errorf("last run %q: a merged ticket still shows the run it had", got[0].LastRun)
+	}
+	if !got[0].Help[0].Notified {
+		t.Error("asked.md not read")
+	}
+}
