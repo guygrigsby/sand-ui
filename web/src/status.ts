@@ -51,7 +51,7 @@ export function needs(b: Board): Need[] {
     const who = `${cap(a.agent)} on ${a.key}`
     if (a.state === 'failed') out.push({ id: `f-${a.key}`, title: `${who} failed`, action: 'Read the log, then start it again from the Mac.', open })
     if (a.state === 'audit-failed')
-      out.push({ id: `a-${a.key}`, title: `${who}'s audit failed`, action: 'Its record says why. Fix that, then run it again from the Mac:', command: 'sand dispatch', open })
+      out.push({ id: `a-${a.key}`, title: `${cap(a.agent)}'s audit of ${a.key} failed`, action: 'Its record says why. Fix that, then run it again from the Mac:', command: 'sand dispatch', open })
     if (a.state === 'idle' && a.prTitle && !a.publication && !a.audit)
       out.push({ id: `w-${a.key}`, title: `${who} is waiting for its audit`, action: 'Its audit has not started. Start it from the Mac:', command: 'sand dispatch', open })
     if (isReady(a))

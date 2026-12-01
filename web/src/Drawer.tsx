@@ -73,7 +73,7 @@ export default function Drawer({ assignment, run, log, onClose, docked }: {
             <summary>Audit</summary>
             <dl>
               <dt>Run</dt><dd className="mono">{assignment.audit.run}</dd>
-              <dt>Started</dt><dd>{age(assignment.audit.startedAt)} ago</dd>
+              {assignment.audit.startedAt && <><dt>Started</dt><dd>{age(assignment.audit.startedAt)} ago</dd></>}
               <dt>Outcome</dt><dd>{assignment.audit.outcome ?? 'Still running'}</dd>
               {assignment.audit.resumedRun && <><dt>Answered in</dt><dd className="mono">{assignment.audit.resumedRun === 'none' ? 'No session to resume' : assignment.audit.resumedRun}</dd></>}
             </dl>
