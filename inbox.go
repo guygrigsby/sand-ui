@@ -151,7 +151,7 @@ type InboxFile struct {
 	Owner   string   `json:"owner"`
 	Repo    string   `json:"repo"`
 	Name    string   `json:"name"`
-	State   string   `json:"state"`           // waiting, done or rejected
+	State   string   `json:"state"`           // waiting, taking, done or rejected
 	Error   string   `json:"error,omitempty"` // sand's words, for a rejected one
 	Tickets []Ticket `json:"tickets"`         // key and summary of each, so they stay in sight once added
 }
@@ -164,10 +164,12 @@ func Inbox(root string) []InboxFile {
 		return out
 	}
 	defer rt.Close()
-	for state, pat := range map[string]string{"waiting": "inbox/*.csv", "done": "inbox/done/*.csv", "rejected": "inbox/rejected/*.csv"} {
+	// taking is a CSV sand new --inbox has claimed, F.taking, by a run still going or one that died;
+	// the next sand new --inbox takes it either way. It is named here as the F it was.
+	for state, pat := range map[string]string{"waiting": "inbox/*.csv", "taking": "inbox/*.csv.taking", "done": "inbox/done/*.csv", "rejected": "inbox/rejected/*.csv"} {
 		for _, p := range glob(rt, pat) {
 			parts := strings.Split(p, "/")
-			f := InboxFile{Owner: parts[0], Repo: parts[1], Name: path.Base(p), State: state}
+			f := InboxFile{Owner: parts[0], Repo: parts[1], Name: strings.TrimSuffix(path.Base(p), ".taking"), State: state}
 			if state == "rejected" {
 				if b, ok := readTail(rt, p+".error", recordLimit); ok {
 					f.Error = strings.TrimSpace(string(b))

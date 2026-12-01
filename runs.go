@@ -139,11 +139,19 @@ func runState(end *RunEnd, unit string, units map[string]string) string {
 	if units == nil {
 		return stateUnknown
 	}
-	switch units[unit] {
-	case "active", "activating", "deactivating", "reloading":
+	if unitActive(units[unit]) {
 		return stateRunning
 	}
 	return stateLost
+}
+
+// unitActive reports whether a unit in systemd's active state is still running.
+func unitActive(state string) bool {
+	switch state {
+	case "active", "activating", "deactivating", "reloading":
+		return true
+	}
+	return false
 }
 
 // frontMatter decodes the YAML between the leading --- lines into v and returns what follows.

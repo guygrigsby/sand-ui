@@ -44,12 +44,12 @@ func systemctlStop(unit string) error {
 // runIDPattern is the id sand gives a run: its start time in UTC, then random hex.
 var runIDPattern = regexp.MustCompile(`\A[0-9]{8}-[0-9]{6}-[0-9a-f]{6}\z`)
 
-// sandUnit reports whether unit is the name sand gives run id's unit, sand-<repo>-<id>. run.md is
-// written where agents can write, so a unit named any other way is never one the page stops:
-// otherwise an agent could have it stop any of the user's services, this one included.
-func sandUnit(unit, id string) bool {
-	return runIDPattern.MatchString(id) && strings.HasPrefix(unit, "sand-") && strings.HasSuffix(unit, "-"+id) &&
-		len(unit) > len("sand--"+id) && !strings.ContainsAny(unit, "/ \t\n")
+// sandUnit reports whether unit is the one sand gives run id in repo: sand-<repo>-<id>, built from
+// the same segment that names the repo's directory. run.md is written where agents can write, so a
+// unit named any other way is never stopped: not another repo's, not a template instance, not one
+// of the user's own services.
+func sandUnit(unit, repo, id string) bool {
+	return runIDPattern.MatchString(id) && unit == "sand-"+repo+"-"+id
 }
 
 // Withdraw stops the assignment's running units and records its withdrawal with reason.
@@ -77,10 +77,16 @@ func Withdraw(root, owner, repo, key, reason string) error {
 		return Refusal{http.StatusConflict, key + " is already withdrawn"}
 	}
 
+	// What is still going is systemd's to say, not end.md's: an agent can write its own end.md.
+	// With no answer from systemd nothing can be known stopped, so nothing is recorded.
+	up := units()
+	if up == nil {
+		return Refusal{http.StatusServiceUnavailable, "systemd could not be asked whether its runs are still going, so nothing was withdrawn"}
+	}
 	var running []Run
-	for _, r := range Runs(root, units()) {
-		if r.Owner == owner && r.Repo == repo && r.Ticket == key && r.State == stateRunning {
-			if !sandUnit(r.Unit, r.ID) {
+	for _, r := range Runs(root, up) {
+		if r.Owner == owner && r.Repo == repo && r.Ticket == key && unitActive(up[r.Unit]) {
+			if !sandUnit(r.Unit, repo, r.ID) {
 				return Refusal{http.StatusConflict, fmt.Sprintf("run %s names its unit %q, which is not a name sand gives, so it was not stopped", r.ID, r.Unit)}
 			}
 			running = append(running, r)
@@ -119,12 +125,29 @@ func RemoveFromInbox(root, owner, repo, file, key string) error {
 	if st, err := rt.Lstat(name); err != nil || !st.Mode().IsRegular() || st.Size() > uploadLimit {
 		return Refusal{http.StatusNotFound, "no such inbox file"}
 	}
-	b, ok := readTail(rt, name, uploadLimit)
+	// Claimed first, by renaming it out of the inbox, so the Mac cannot take it while it is being
+	// changed and a file it took is never written back. The .tmp is created exclusively before the
+	// rename, so the claim fails rather than lands on a file someone else made.
+	claim := name + ".tmp"
+	f, err := rt.OpenFile(claim, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		return Refusal{http.StatusConflict, "another change to " + file + " is under way; try again"}
+	}
+	f.Close()
+	if err := rt.Rename(name, claim); err != nil {
+		rt.Remove(claim)
+		return Refusal{http.StatusNotFound, file + " is no longer in the inbox; the Mac may have taken it"}
+	}
+	putBack := func() error { return rt.Rename(claim, name) }
+	b, ok := readTail(rt, claim, uploadLimit)
+	afterRead()
 	if !ok {
+		putBack()
 		return Refusal{http.StatusNotFound, "no such inbox file"}
 	}
 	_, rows, err := parseRows(b)
 	if err != nil {
+		putBack()
 		return Refusal{http.StatusUnprocessableEntity, err.Error()}
 	}
 	var keep []string
@@ -137,16 +160,37 @@ func RemoveFromInbox(root, owner, repo, file, key string) error {
 		}
 	}
 	if !found {
+		putBack()
 		return Refusal{http.StatusUnprocessableEntity, key + " is not in " + file}
 	}
 	if len(keep) == 0 {
-		return rt.Remove(name)
+		return rt.Remove(claim)
 	}
 	cut, _, err := PickTickets(b, keep)
+	if err == nil {
+		err = rewrite(rt, claim, cut)
+	}
+	if err != nil {
+		putBack()
+		return err
+	}
+	return putBack()
+}
+
+// afterRead runs between reading a claimed inbox file and writing it back; tests race the Mac there.
+var afterRead = func() {}
+
+// rewrite replaces what a file this call holds says.
+func rewrite(rt *os.Root, name string, b []byte) error {
+	f, err := rt.OpenFile(name, os.O_WRONLY|os.O_TRUNC, 0)
 	if err != nil {
 		return err
 	}
-	return replace(rt, name, cut)
+	_, werr := f.Write(b)
+	if cerr := f.Close(); werr == nil {
+		werr = cerr
+	}
+	return werr
 }
 
 // inboxFile is the name of a CSV sand new --inbox takes, the same pattern sand holds it to.

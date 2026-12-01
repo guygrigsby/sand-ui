@@ -4,6 +4,7 @@ import { Command, RemoveTicket } from './ui'
 
 const meaning: Record<string, string> = {
   waiting: 'Waiting for the Mac.',
+  taking: 'Being taken on the Mac, or claimed by a run that stopped; the next sand new --inbox takes it.',
   done: 'Taken by the Mac. Its tickets are assigned.',
   rejected: '',
 }
@@ -123,7 +124,7 @@ export default function Upload({ repos, inbox, repo: scope }: { repos: string[];
             <ul>{mine.slice(0, 12).map(f => (
               <li key={f.state + f.name}>
                 <span className="inbox-line">
-                  <span className={`state ${f.state}`}>{f.state === 'waiting' ? 'Waiting' : f.state === 'done' ? 'Taken' : 'Rejected'}</span>
+                  <span className={`state ${f.state}`}>{({ waiting: 'Waiting', taking: 'Being taken', done: 'Taken', rejected: 'Rejected' } as Record<string, string>)[f.state] ?? f.state}</span>
                   <span className="mono">{f.name}</span>
                 </span>
                 <span className={f.error ? 'error' : 'muted'}>{f.error || meaning[f.state]}</span>

@@ -120,3 +120,92 @@ func TestRemoveFromInbox(t *testing.T) {
 		t.Error("changed a file the Mac took")
 	}
 }
+
+// The review's ways round the stop: a run.md in one repo naming another repo's unit, systemd
+// that cannot be asked, and a live agent that wrote its own end.md.
+func TestWithdrawHoles(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "o", "a", "tickets", "PLAT-1", "ticket.md"), "---\nkey: PLAT-1\nsummary: s\nagent: baal\n---\n")
+	writeFile(t, filepath.Join(root, "o", "a", "tickets", "PLAT-2", "ticket.md"), "---\nkey: PLAT-2\nsummary: s\nagent: hydra\n---\n")
+	writeFile(t, filepath.Join(root, "o", "a", "tickets", "PLAT-3", "ticket.md"), "---\nkey: PLAT-3\nsummary: s\nagent: golem\n---\n")
+	run := func(id, unit, ticket, end string) {
+		dir := filepath.Join(root, "o", "a", "runs", id)
+		writeFile(t, filepath.Join(dir, "run.md"), "---\nkind: work\nunit: "+unit+"\nticket: "+ticket+"\nstarted_at: 2026-12-01T00:00:00Z\n---\n\nwork\n")
+		if end != "" {
+			writeFile(t, filepath.Join(dir, "end.md"), "---\noutcome: "+end+"\nexit_code: 0\n---\n")
+		}
+	}
+	run("20261201-000000-aaaaaa", "sand-b-20261201-000000-aaaaaa", "PLAT-1", "")         // repo b's unit, filed under a
+	run("20261201-000001-bbbbbb", "sand-a@x-20261201-000001-bbbbbb", "PLAT-2", "")       // a template instance
+	run("20261201-000002-cccccc", "sand-a-20261201-000002-cccccc", "PLAT-3", "finished") // live, claims to be done
+	active := map[string]string{"sand-b-20261201-000000-aaaaaa": "active", "sand-a@x-20261201-000001-bbbbbb": "active", "sand-a-20261201-000002-cccccc": "active"}
+	var stopped []string
+	stopUnit = func(unit string) error { stopped = append(stopped, unit); return nil }
+	units = func() map[string]string { return active }
+	t.Cleanup(func() { stopUnit, units = systemctlStop, Units })
+	srv := board(t, root)
+
+	for _, key := range []string{"PLAT-1", "PLAT-2"} {
+		if c, _ := post(t, srv.URL+"/api/withdraw/o/a/"+key, "x"); c != 409 {
+			t.Errorf("%s with a unit sand would not give this repo: %d, want 409", key, c)
+		}
+	}
+	if len(stopped) != 0 {
+		t.Errorf("stopped %v", stopped)
+	}
+	if c, body := post(t, srv.URL+"/api/withdraw/o/a/PLAT-3", "x"); c != 200 || len(stopped) != 1 || stopped[0] != "sand-a-20261201-000002-cccccc" {
+		t.Errorf("live run with a forged end.md: %d %s, stopped %v", c, body, stopped)
+	}
+
+	units = func() map[string]string { return nil }
+	os.Remove(filepath.Join(root, "o", "a", "tickets", "PLAT-3", "withdrawn.md"))
+	if c, _ := post(t, srv.URL+"/api/withdraw/o/a/PLAT-3", "x"); c != 503 {
+		t.Errorf("no systemd: %d, want 503", c)
+	}
+	if _, err := os.Stat(filepath.Join(root, "o", "a", "tickets", "PLAT-3", "withdrawn.md")); err == nil {
+		t.Error("recorded a withdrawal without asking systemd what runs")
+	}
+}
+
+// A file the Mac took while the page was removing a ticket from it is not brought back.
+func TestRemoveDoesNotResurrect(t *testing.T) {
+	root := t.TempDir()
+	inbox := filepath.Join(root, "o", "a", "inbox")
+	writeFile(t, filepath.Join(inbox, "20261201-000000-t.csv"), "Issue key,Summary\nPLAT-1,One\nPLAT-2,Two\n")
+	afterRead = func() { // the Mac moves it to done/ between the page's read and its write
+		os.MkdirAll(filepath.Join(inbox, "done"), 0o755)
+		os.Rename(filepath.Join(inbox, "20261201-000000-t.csv"), filepath.Join(inbox, "done", "20261201-000000-t.csv"))
+	}
+	t.Cleanup(func() { afterRead = func() {} })
+	err := RemoveFromInbox(root, "o", "a", "20261201-000000-t.csv", "PLAT-1")
+	_, inInbox := os.Stat(filepath.Join(inbox, "20261201-000000-t.csv"))
+	_, inDone := os.Stat(filepath.Join(inbox, "done", "20261201-000000-t.csv"))
+	if inInbox == nil && inDone == nil {
+		t.Errorf("the CSV is both taken and waiting, so the Mac could assign it twice (err %v)", err)
+	}
+
+	// The Mac took it before the page got to it: the page reports it gone and brings nothing back.
+	afterRead = func() {}
+	writeFile(t, filepath.Join(inbox, "done", "20261201-000001-u.csv"), "Issue key,Summary\nPLAT-1,One\nPLAT-2,Two\n")
+	if err := RemoveFromInbox(root, "o", "a", "20261201-000001-u.csv", "PLAT-1"); err == nil {
+		t.Error("removed from a file no longer in the inbox")
+	}
+	if _, err := os.Stat(filepath.Join(inbox, "20261201-000001-u.csv")); err == nil {
+		t.Error("brought a taken file back")
+	}
+}
+
+// A CSV sand new --inbox has claimed shows as being taken, under its own name, with its tickets,
+// and is not the page's to change.
+func TestInboxTaking(t *testing.T) {
+	root := t.TempDir()
+	inbox := filepath.Join(root, "o", "a", "inbox")
+	writeFile(t, filepath.Join(inbox, "20261201-000000-t.csv.taking"), "Issue key,Summary\nPLAT-1,One\n")
+	got := Inbox(root)
+	if len(got) != 1 || got[0].State != "taking" || got[0].Name != "20261201-000000-t.csv" || len(got[0].Tickets) != 1 {
+		t.Fatalf("inbox = %+v", got)
+	}
+	if err := RemoveFromInbox(root, "o", "a", "20261201-000000-t.csv", "PLAT-1"); err == nil {
+		t.Error("removed a ticket from a file the Mac has claimed")
+	}
+}
