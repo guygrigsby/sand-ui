@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log"
 	"os"
 	"path"
 	"regexp"
@@ -250,6 +251,10 @@ func CommitUpload(root, owner, repo, name string, csv []byte) (string, error) {
 	if err := rt.Rename(final+".tmp", final); err != nil {
 		rt.Remove(final + ".tmp")
 		return "", err
+	}
+	// The CSV is in the inbox whether or not the Mac hears of it: sand new --inbox takes it either way.
+	if err := WriteEvent(root, Event{Type: "inbox.waiting", Repo: owner + "/" + repo, File: path.Base(final)}); err != nil {
+		log.Printf("telling the Mac %s is waiting: %v", path.Base(final), err)
 	}
 	return path.Base(final), nil
 }
