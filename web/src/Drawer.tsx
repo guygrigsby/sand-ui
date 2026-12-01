@@ -167,7 +167,7 @@ function Answer({ a, h }: { a: Assignment; h: HelpRequest }) {
       <label htmlFor="answer">{cap(h.from)} asks you, on <span className="key">{h.ticket}</span>:</label>
       <pre className="prompt">{h.question}</pre>
       <textarea id="answer" rows={4} value={text} onChange={e => setText(e.target.value)} required />
-      <p className="muted">Your answer resumes {cap(h.from)}'s session as its next prompt. The question was written on the box, where any agent could have written it.</p>
+      <p className="muted">Your answer resumes {cap(h.from)}'s session as its next prompt. The question is the agent's words, so judge them as such.</p>
       {error && <p className="error" role="alert">{error}</p>}
       <div className="row end">
         <button type="submit" className="primary" disabled={busy || !text.trim()}>{busy ? 'Sending…' : `Answer ${cap(h.from)}`}</button>
