@@ -30,7 +30,11 @@ export function assignmentStatus(a: Assignment, run?: Run): Status {
     case 'withdrawn': return { label: 'Withdrawn', detail: a.withdrawal?.reason ?? '', tone: 'withdrawn' }
     case 'idle':
       if (a.publication) return { label: `PR #${a.publication.pr} open`, detail: a.prTitle ?? '', tone: 'finished' }
-      if (isReady(a)) return { label: 'Ready to publish', detail: a.prTitle ?? '', tone: 'ready' }
+      if (isReady(a)) {
+        if (a.publishRequest?.pending) return { label: 'Asked the Mac', detail: 'Approve it in the dialog on the Mac to open the PR.', tone: 'ready' }
+        if (a.publishRecord?.outcome === 'failed' && !olderAnswer(a)) return { label: 'Up failed', detail: a.publishRecord.why?.split('\n').pop() ?? '', tone: 'failed' }
+        return { label: 'Ready to publish', detail: a.prTitle ?? '', tone: 'ready' }
+      }
       if (a.prTitle) return { label: `Waiting for its ${checkLabel(missingCheck(a) ?? '')}`, detail: `Its ${checkLabel(missingCheck(a) ?? '')} has not started.`, tone: 'stopped' }
       return { label: 'Stopped short', detail: 'Finished without a PR description. The log says why.', tone: 'stopped' }
   }
@@ -59,6 +63,11 @@ export const question = (a: Assignment) => a.state === 'asking-help' ? a.help?.f
 // isReady reports whether sand up would open the assignment's PR: its agent is done, and its
 // branch checks' findings each went back to the agent, and those runs finished.
 export const isReady = (a: Assignment) => a.state === 'idle' && !!a.prTitle && !a.publication && !missingCheck(a)
+
+// olderAnswer reports whether the Mac's publish answer predates the last request, so it answers
+// an earlier one.
+export const olderAnswer = (a: Assignment) =>
+  !!a.publishRequest && !!a.publishRecord && Date.parse(a.publishRecord.at) < Date.parse(a.publishRequest.requestedAt)
 
 // checkLabels names sand's branch checks, in the order its dispatcher runs them.
 const checkLabels: Record<string, string> = { audit: 'audit', 'peer-review': 'peer review' }
@@ -93,8 +102,9 @@ export function needs(b: Board): Need[] {
     const missing = missingCheck(a)
     if (a.state === 'idle' && a.prTitle && !a.publication && missing && !a.checks?.some(c => c.name === missing))
       out.push({ id: `w-${a.key}`, title: `${who} is waiting for its ${checkLabel(missing)}`, action: `Its ${checkLabel(missing)} has not started. Start it from the Mac:`, command: 'sand dispatch', open })
-    if (isReady(a))
-      out.push({ id: `p-${a.key}`, title: `${who} is ready to publish`, action: 'Open the draft PR from the Mac:', command: 'sand up', open })
+    if (isReady(a) && !a.publishRequest?.pending)
+      out.push({ id: `p-${a.key}`, title: a.publishRecord?.outcome === 'failed' && !olderAnswer(a) ? `sand up failed for ${who}` : `${who} is ready to publish`,
+        action: 'Ask the Mac from its inspector, or run on the Mac:', command: 'sand up', open })
     if (a.state === 'idle' && !a.prTitle) out.push({ id: `s-${a.key}`, title: `${who} stopped without a PR description`, action: 'Its log says why the ticket could not be done.', open })
   }
   for (const r of b.runs) {

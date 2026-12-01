@@ -8,7 +8,8 @@ export type Assignment = {
   key: string; owner: string; repo: string; summary: string; source: string; agent: string; tier?: string; tierReason?: string
   branch: string; worktree: string; base: string; baseCommit: string; createdAt: string
   description: string; prTitle?: string; publication?: { pr: number; url: string }
-  withdrawal?: { reason: string; withdrawnAt: string }; merge?: { pr: string; head: string; mergedAt: string }; checks?: BranchCheck[]; help?: HelpRequest[]; dispatchError?: DispatchError; state: string; lastRun?: string; activity: string
+  withdrawal?: { reason: string; withdrawnAt: string }; merge?: { pr: string; head: string; mergedAt: string }; publishRequest?: { requestedAt: string; pending: boolean }
+  publishRecord?: { outcome: string; pr?: string; at: string; why?: string }; checks?: BranchCheck[]; help?: HelpRequest[]; dispatchError?: DispatchError; state: string; lastRun?: string; activity: string
 }
 export type HelpRequest = {
   id: string; from: string; to: string; ticket: string; question: string

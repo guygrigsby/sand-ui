@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { age, assignmentStatus, cap, checkLabel, dispatchError, isQuiet, isReady, question } from './status'
+import { age, assignmentStatus, cap, checkLabel, dispatchError, isQuiet, isReady, olderAnswer, question } from './status'
 import type { Assignment, HelpRequest, LogLine, Run } from './types'
 import { act } from './api'
 import { Command } from './ui'
@@ -50,6 +50,7 @@ export default function Drawer({ assignment, run, log, onClose, docked }: {
         )}
 
         <Actions assignment={assignment} run={run} />
+        {assignment && isReady(assignment) && <Up a={assignment} />}
         {assignment && question(assignment) && <Answer key={question(assignment)!.id} a={assignment} h={question(assignment)!} />}
         {assignment?.state === 'stuck' && <pre className="prompt">{dispatchError(assignment)?.error}</pre>}
 
@@ -175,6 +176,35 @@ function Answer({ a, h }: { a: Assignment; h: HelpRequest }) {
         <button type="submit" className="primary" disabled={busy || !text.trim()}>{busy ? 'Sending…' : `Answer ${cap(h.from)}`}</button>
       </div>
     </form>
+  )
+}
+
+// Up asks the Mac to open the ticket's PR. The Mac checks the ticket again and asks in a dialog,
+// so nothing opens until it is approved there.
+function Up({ a }: { a: Assignment }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const rec = olderAnswer(a) ? undefined : a.publishRecord
+  const ask = async () => {
+    setBusy(true); setError('')
+    const why = await act(`/api/publish/${a.owner}/${a.repo}/${a.key}`)
+    setBusy(false)
+    if (why) setError(why)
+  }
+  return (
+    <div className="withdraw">
+      {a.publishRequest?.pending
+        ? <p className="muted">Asked the Mac {age(a.publishRequest.requestedAt)} ago. Approve it in the dialog there.</p>
+        : <>
+          {rec?.outcome === 'opened' && <p className="muted">The Mac opened <a href={https(rec.pr)} target="_blank" rel="noreferrer">its PR</a> {age(rec.at)} ago.</p>}
+          {rec?.outcome === 'declined' && <p className="muted">You declined it on the Mac {age(rec.at)} ago.</p>}
+          {rec?.outcome === 'failed' && <><p className="error">sand up failed on the Mac {age(rec.at)} ago:</p><pre className="prompt">{rec.why}</pre></>}
+          {a.publishRequest && !rec && <p className="muted">The Mac did not answer the last request. Is sand watch running there?</p>}
+          <button type="button" className="primary" disabled={busy} onClick={ask}>{busy ? 'Asking…' : 'Ask the Mac to open the PR'}</button>
+          <p className="muted">The Mac checks the ticket again and asks you to approve before sand up runs.</p>
+        </>}
+      {error && <p className="error" role="alert">{error}</p>}
+    </div>
   )
 }
 

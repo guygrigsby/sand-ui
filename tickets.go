@@ -19,30 +19,32 @@ import (
 
 // Assignment is one ticket that one named agent works, in its own worktree on its own branch.
 type Assignment struct {
-	Key           string         `json:"key" yaml:"key"`
-	Owner         string         `json:"owner" yaml:"-"`
-	Repo          string         `json:"repo" yaml:"-"`
-	Summary       string         `json:"summary" yaml:"summary"`
-	Source        string         `json:"source" yaml:"source"`
-	Agent         string         `json:"agent" yaml:"agent"`
-	Tier          string         `json:"tier,omitempty" yaml:"tier"`              // the model tier sand's triage gave it: opus, sonnet or haiku
-	TierReason    string         `json:"tierReason,omitempty" yaml:"tier_reason"` // triage's words for why
-	Branch        string         `json:"branch" yaml:"branch"`
-	Worktree      string         `json:"worktree" yaml:"worktree"`
-	Base          string         `json:"base" yaml:"base"`
-	BaseCommit    string         `json:"baseCommit" yaml:"base_commit"`
-	CreatedAt     string         `json:"createdAt" yaml:"created_at"`
-	Description   string         `json:"description" yaml:"-"`
-	PRTitle       string         `json:"prTitle,omitempty" yaml:"-"`
-	Publication   *Publication   `json:"publication,omitempty" yaml:"-"`
-	Withdrawal    *Withdrawal    `json:"withdrawal,omitempty" yaml:"-"`
-	Merge         *Merge         `json:"merge,omitempty" yaml:"-"`
-	Checks        []BranchCheck  `json:"checks,omitempty" yaml:"-"`
-	Help          []HelpRequest  `json:"help,omitempty" yaml:"-"`
-	DispatchError *DispatchError `json:"dispatchError,omitempty" yaml:"-"`
-	State         string         `json:"state" yaml:"-"`
-	LastRun       string         `json:"lastRun,omitempty" yaml:"-"`
-	Activity      string         `json:"activity" yaml:"-"`
+	Key            string          `json:"key" yaml:"key"`
+	Owner          string          `json:"owner" yaml:"-"`
+	Repo           string          `json:"repo" yaml:"-"`
+	Summary        string          `json:"summary" yaml:"summary"`
+	Source         string          `json:"source" yaml:"source"`
+	Agent          string          `json:"agent" yaml:"agent"`
+	Tier           string          `json:"tier,omitempty" yaml:"tier"`              // the model tier sand's triage gave it: opus, sonnet or haiku
+	TierReason     string          `json:"tierReason,omitempty" yaml:"tier_reason"` // triage's words for why
+	Branch         string          `json:"branch" yaml:"branch"`
+	Worktree       string          `json:"worktree" yaml:"worktree"`
+	Base           string          `json:"base" yaml:"base"`
+	BaseCommit     string          `json:"baseCommit" yaml:"base_commit"`
+	CreatedAt      string          `json:"createdAt" yaml:"created_at"`
+	Description    string          `json:"description" yaml:"-"`
+	PRTitle        string          `json:"prTitle,omitempty" yaml:"-"`
+	Publication    *Publication    `json:"publication,omitempty" yaml:"-"`
+	Withdrawal     *Withdrawal     `json:"withdrawal,omitempty" yaml:"-"`
+	Merge          *Merge          `json:"merge,omitempty" yaml:"-"`
+	PublishRequest *PublishRequest `json:"publishRequest,omitempty" yaml:"-"`
+	PublishRecord  *PublishRecord  `json:"publishRecord,omitempty" yaml:"-"`
+	Checks         []BranchCheck   `json:"checks,omitempty" yaml:"-"`
+	Help           []HelpRequest   `json:"help,omitempty" yaml:"-"`
+	DispatchError  *DispatchError  `json:"dispatchError,omitempty" yaml:"-"`
+	State          string          `json:"state" yaml:"-"`
+	LastRun        string          `json:"lastRun,omitempty" yaml:"-"`
+	Activity       string          `json:"activity" yaml:"-"`
 }
 
 // Publication is published.md: the Mac signed and pushed the branch and opened its draft PR.
@@ -168,6 +170,7 @@ func Assignments(root string, runs []Run) []Assignment {
 				a.Withdrawal = &w
 			}
 		}
+		a.PublishRequest, a.PublishRecord = readPublish(rt, dir)
 		if f, ok := readTail(rt, path.Join(dir, "merged.md"), recordLimit); ok {
 			var m Merge
 			if _, ok := frontMatter(f, &m); ok {
