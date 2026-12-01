@@ -8,6 +8,7 @@ package main
 
 import (
 	"bytes"
+	"io"
 	"os"
 	"path"
 	"regexp"
@@ -261,23 +262,26 @@ const auditReportHead = "AUDIT REPORT"
 const logChunk = 64 << 10
 
 // logHas reports whether the regular file name holds s anywhere. It reads in chunks, so a long
-// log is never held whole.
-// ponytail: reads the whole log on every board fetch; cache by size and mtime if audit logs grow.
+// log is never held whole. The audited agent can pad or keep appending to its audit's log, which
+// the board reads on every fetch, so a log over logLimit counts as not holding s, and no more is
+// read than the file held when it was opened.
 func logHas(rt *os.Root, name, s string) bool {
 	f, err := rt.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return false
 	}
 	defer f.Close()
-	if st, err := f.Stat(); err != nil || !st.Mode().IsRegular() {
+	st, err := f.Stat()
+	if err != nil || !st.Mode().IsRegular() || st.Size() > logLimit {
 		return false
 	}
+	r := io.LimitReader(f, st.Size())
 	want := []byte(s)
 	keep := len(want) - 1 // the tail carried into the next chunk, in case s straddles two
 	buf := make([]byte, keep+logChunk)
 	have := 0
 	for {
-		n, err := f.Read(buf[have:])
+		n, err := r.Read(buf[have:])
 		have += n
 		if bytes.Contains(buf[:have], want) {
 			return true

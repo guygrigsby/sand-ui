@@ -365,6 +365,12 @@ func TestLogHas(t *testing.T) {
 	if logHas(rt, "log", "AUDIT REPORTS") {
 		t.Error("found what is not there")
 	}
+	// A log past the cap is refused unread: the audited agent can pad its own audit's log, and
+	// the board reads it on every fetch.
+	writeFile(t, filepath.Join(root, "big"), "AUDIT REPORT\n"+strings.Repeat("x", logLimit))
+	if logHas(rt, "big", "AUDIT REPORT") {
+		t.Error("read a log past the cap")
+	}
 }
 
 // An agent asks another for help under help/<id>/, and sand's dispatcher answers it and resumes
