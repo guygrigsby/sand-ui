@@ -16,28 +16,29 @@ import (
 
 // Assignment is one ticket that one named agent works, in its own worktree on its own branch.
 type Assignment struct {
-	Key         string        `json:"key" yaml:"key"`
-	Owner       string        `json:"owner" yaml:"-"`
-	Repo        string        `json:"repo" yaml:"-"`
-	Summary     string        `json:"summary" yaml:"summary"`
-	Source      string        `json:"source" yaml:"source"`
-	Agent       string        `json:"agent" yaml:"agent"`
-	Tier        string        `json:"tier,omitempty" yaml:"tier"`              // the model tier sand's triage gave it: opus, sonnet or haiku
-	TierReason  string        `json:"tierReason,omitempty" yaml:"tier_reason"` // triage's words for why
-	Branch      string        `json:"branch" yaml:"branch"`
-	Worktree    string        `json:"worktree" yaml:"worktree"`
-	Base        string        `json:"base" yaml:"base"`
-	BaseCommit  string        `json:"baseCommit" yaml:"base_commit"`
-	CreatedAt   string        `json:"createdAt" yaml:"created_at"`
-	Description string        `json:"description" yaml:"-"`
-	PRTitle     string        `json:"prTitle,omitempty" yaml:"-"`
-	Publication *Publication  `json:"publication,omitempty" yaml:"-"`
-	Withdrawal  *Withdrawal   `json:"withdrawal,omitempty" yaml:"-"`
-	Audit       *Audit        `json:"audit,omitempty" yaml:"-"`
-	Help        []HelpRequest `json:"help,omitempty" yaml:"-"`
-	State       string        `json:"state" yaml:"-"`
-	LastRun     string        `json:"lastRun,omitempty" yaml:"-"`
-	Activity    string        `json:"activity" yaml:"-"`
+	Key           string         `json:"key" yaml:"key"`
+	Owner         string         `json:"owner" yaml:"-"`
+	Repo          string         `json:"repo" yaml:"-"`
+	Summary       string         `json:"summary" yaml:"summary"`
+	Source        string         `json:"source" yaml:"source"`
+	Agent         string         `json:"agent" yaml:"agent"`
+	Tier          string         `json:"tier,omitempty" yaml:"tier"`              // the model tier sand's triage gave it: opus, sonnet or haiku
+	TierReason    string         `json:"tierReason,omitempty" yaml:"tier_reason"` // triage's words for why
+	Branch        string         `json:"branch" yaml:"branch"`
+	Worktree      string         `json:"worktree" yaml:"worktree"`
+	Base          string         `json:"base" yaml:"base"`
+	BaseCommit    string         `json:"baseCommit" yaml:"base_commit"`
+	CreatedAt     string         `json:"createdAt" yaml:"created_at"`
+	Description   string         `json:"description" yaml:"-"`
+	PRTitle       string         `json:"prTitle,omitempty" yaml:"-"`
+	Publication   *Publication   `json:"publication,omitempty" yaml:"-"`
+	Withdrawal    *Withdrawal    `json:"withdrawal,omitempty" yaml:"-"`
+	Audit         *Audit         `json:"audit,omitempty" yaml:"-"`
+	Help          []HelpRequest  `json:"help,omitempty" yaml:"-"`
+	DispatchError *DispatchError `json:"dispatchError,omitempty" yaml:"-"`
+	State         string         `json:"state" yaml:"-"`
+	LastRun       string         `json:"lastRun,omitempty" yaml:"-"`
+	Activity      string         `json:"activity" yaml:"-"`
 }
 
 // Publication is published.md: the Mac signed and pushed the branch and opened its draft PR.
@@ -67,16 +68,24 @@ type Audit struct {
 // HelpRequest is one agent's question to another, in help/<id>/: request.md from the asker, then
 // helper.md, response.md and resumed.md as sand's dispatcher moves it on.
 type HelpRequest struct {
-	ID         string `json:"id" yaml:"-"`
-	From       string `json:"from" yaml:"from"`
-	To         string `json:"to" yaml:"to"` // an agent's name or a tier
-	Ticket     string `json:"ticket" yaml:"ticket"`
-	Question   string `json:"question" yaml:"-"`
-	Helper     string `json:"helper,omitempty" yaml:"-"` // none when refused
-	HelperRun  string `json:"helperRun,omitempty" yaml:"-"`
-	Outcome    string `json:"outcome,omitempty" yaml:"-"` // the helper run's outcome, or refused
-	Answer     string `json:"answer,omitempty" yaml:"-"`
-	ResumedRun string `json:"resumedRun,omitempty" yaml:"-"` // the asker's resume run, or none with no session
+	ID            string         `json:"id" yaml:"-"`
+	From          string         `json:"from" yaml:"from"`
+	To            string         `json:"to" yaml:"to"` // an agent's name or a tier
+	Ticket        string         `json:"ticket" yaml:"ticket"`
+	Question      string         `json:"question" yaml:"-"`
+	Helper        string         `json:"helper,omitempty" yaml:"-"` // none when refused
+	HelperRun     string         `json:"helperRun,omitempty" yaml:"-"`
+	Outcome       string         `json:"outcome,omitempty" yaml:"-"` // the helper run's outcome, or refused
+	Answer        string         `json:"answer,omitempty" yaml:"-"`
+	ResumedRun    string         `json:"resumedRun,omitempty" yaml:"-"` // the asker's resume run, or none with no session
+	DispatchError *DispatchError `json:"dispatchError,omitempty" yaml:"-"`
+}
+
+// DispatchError is dispatch-error.md: a step sand's dispatcher cannot take, kept until it goes
+// through.
+type DispatchError struct {
+	At    string `json:"at" yaml:"at"`
+	Error string `json:"error" yaml:"-"`
 }
 
 // A ticket's key is a Jira key, or the number of a one-off task the page made up for work with no
@@ -129,6 +138,7 @@ func Assignments(root string, runs []Run) []Assignment {
 			}
 		}
 		a.Audit = readAudit(rt, dir)
+		a.DispatchError = readDispatchError(rt, dir)
 		a.Help = help[path.Join(a.Owner, a.Repo, a.Key)]
 		a.State = assignmentState(&a, runs)
 		out = append(out, a)
@@ -208,17 +218,34 @@ func helpRequests(rt *os.Root) map[string][]HelpRequest {
 				h.ResumedRun = resumed.Run
 			}
 		}
+		h.DispatchError = readDispatchError(rt, dir)
 		key := path.Join(parts[0], parts[1], h.Ticket)
 		out[key] = append(out[key], h)
 	}
 	return out
 }
 
+// readDispatchError reads dir's dispatch-error.md, or nil when the dispatcher has none there.
+func readDispatchError(rt *os.Root, dir string) *DispatchError {
+	f, ok := readTail(rt, path.Join(dir, "dispatch-error.md"), recordLimit)
+	if !ok {
+		return nil
+	}
+	var e DispatchError
+	body, ok := frontMatter(f, &e)
+	if !ok {
+		return nil
+	}
+	e.Error = strings.TrimSpace(string(body))
+	return &e
+}
+
 // assignmentState follows the state machine in sand's tickets spec: withdrawn once withdrawn,
 // queued before its agent's first run, then from that agent's last run: running, idle after it
 // finished or was stopped, failed after it failed or was lost. Help and audit runs are other
 // agents working in its worktree, so they set the last run shown but not the state. While the
-// agent is not running, a help request not yet resumed says asking-help, else its audit says auditing, audit-failed, or answering-audit until the
+// agent is not running, a step the dispatcher cannot take says stuck, a help request not yet
+// resumed says asking-help, else its audit says auditing, audit-failed, or answering-audit until the
 // resumed run ends, the same gate sand up waits on. runs is newest first, so the first match is
 // last.
 func assignmentState(a *Assignment, runs []Run) string {
@@ -244,6 +271,14 @@ func assignmentState(a *Assignment, runs []Run) string {
 			return "answering-audit"
 		}
 		return stateRunning
+	}
+	if a.DispatchError != nil {
+		return "stuck"
+	}
+	for _, h := range a.Help {
+		if h.ResumedRun == "" && h.DispatchError != nil {
+			return "stuck"
+		}
 	}
 	for _, h := range a.Help {
 		if h.ResumedRun == "" {

@@ -376,3 +376,34 @@ func TestAssignmentHelp(t *testing.T) {
 		}
 	}
 }
+
+// sand's dispatcher leaves dispatch-error.md in a ticket's or a help request's directory when it
+// cannot take the next step, and removes it once the step goes through.
+func TestAssignmentStuck(t *testing.T) {
+	work := Run{ID: "1", Owner: "o", Repo: "r", Ticket: "PLAT-1", Kind: "work", State: "finished"}
+	for _, c := range []struct {
+		name, file, state string
+	}{
+		{"ticket", "tickets/PLAT-1/dispatch-error.md", "stuck"},
+		{"help request", "help/h1/dispatch-error.md", "stuck"},
+		{"neither", "", "asking-help"},
+	} {
+		root := t.TempDir()
+		writeFile(t, filepath.Join(root, "o", "r", "tickets", "PLAT-1", "ticket.md"), "---\nkey: PLAT-1\nagent: baal\n---\n")
+		writeFile(t, filepath.Join(root, "o", "r", "help", "h1", "request.md"), "---\nfrom: baal\nto: opus\nticket: PLAT-1\n---\n\nq\n")
+		if c.file != "" {
+			writeFile(t, filepath.Join(root, "o", "r", c.file), "---\nat: 2026-12-01T10:00:00Z\n---\n\nno worktree\n")
+		}
+		got := Assignments(root, []Run{work})
+		if got[0].State != c.state {
+			t.Errorf("%s: state %q, want %q", c.name, got[0].State, c.state)
+		}
+		e := got[0].DispatchError
+		if h := got[0].Help[0].DispatchError; h != nil {
+			e = h
+		}
+		if c.file != "" && (e == nil || e.Error != "no worktree" || e.At == "") {
+			t.Errorf("%s: dispatch error %+v", c.name, e)
+		}
+	}
+}

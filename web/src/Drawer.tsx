@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { age, assignmentStatus, cap, isQuiet, isReady } from './status'
+import { age, assignmentStatus, cap, dispatchError, isQuiet, isReady } from './status'
 import type { Assignment, LogLine, Run } from './types'
 import { act } from './api'
 import { Command } from './ui'
@@ -50,6 +50,7 @@ export default function Drawer({ assignment, run, log, onClose, docked }: {
         )}
 
         <Actions assignment={assignment} run={run} />
+        {assignment?.state === 'stuck' && <pre className="prompt">{dispatchError(assignment)?.error}</pre>}
 
         {run ? <Log lines={log} /> : <p className="muted">No run yet: the Mac has assigned it, and its agent has not started.</p>}
 

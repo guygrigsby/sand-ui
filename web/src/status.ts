@@ -10,6 +10,7 @@ export function assignmentStatus(a: Assignment, run?: Run): Status {
     case 'queued': return { label: 'Waiting to start', detail: 'Assigned on the Mac, no run yet.', tone: 'queued' }
     case 'failed': return { label: 'Failed', detail: run?.end?.outcome === 'lost' || run?.state === 'lost'
       ? 'Its run vanished without an end: a reboot or a crash.' : 'Its last run failed. The log says why.', tone: 'failed' }
+    case 'stuck': return { label: 'Stuck', detail: dispatchError(a)?.error.split('\n')[0] ?? '', tone: 'failed' }
     case 'asking-help': return askingHelp(a, run)
     case 'auditing': return { label: 'Being audited', detail: run?.activity || 'The audit is reading the branch.', tone: 'running' }
     case 'answering-audit': return { label: 'Answering its audit', detail: run?.activity || 'Resumed with the audit\'s findings.', tone: 'running' }
@@ -35,6 +36,10 @@ function askingHelp(a: Assignment, run?: Run): Status {
   return { label: 'Asking for help', detail: `Asked ${h.to}. The helper starts next.`, tone }
 }
 
+// dispatchError is the step sand's dispatcher cannot take for the assignment: on its ticket, or on
+// a help request of its still open.
+export const dispatchError = (a: Assignment) => a.dispatchError ?? a.help?.find(h => !h.resumedRun && h.dispatchError)?.dispatchError
+
 // isReady reports whether sand up would open the assignment's PR: its agent is done, and its
 // audit's findings went back to the agent and that run has ended.
 export const isReady = (a: Assignment) => a.state === 'idle' && !!a.prTitle && !a.publication && a.audit?.outcome === 'done'
@@ -50,6 +55,8 @@ export function needs(b: Board): Need[] {
     const open = run ? `run:${runKey(run)}` : undefined
     const who = `${cap(a.agent)} on ${a.key}`
     if (a.state === 'failed') out.push({ id: `f-${a.key}`, title: `${who} failed`, action: 'Read the log, then start it again from the Mac.', open })
+    if (a.state === 'stuck')
+      out.push({ id: `d-${a.key}`, title: `${who} is stuck`, action: 'The box\'s dispatcher cannot take its next step. Fix what it says, then run it again from the Mac:', command: 'sand dispatch', open })
     if (a.state === 'audit-failed')
       out.push({ id: `a-${a.key}`, title: `${cap(a.agent)}'s audit of ${a.key} failed`, action: 'Its record says why. Fix that, then run it again from the Mac:', command: 'sand dispatch', open })
     if (a.state === 'idle' && a.prTitle && !a.publication && !a.audit)
