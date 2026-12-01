@@ -127,6 +127,46 @@ func Withdraw(root, owner, repo, key, reason string) error {
 	return writeNew(rt, path.Join(dir, "withdrawn.md"), []byte("---\n"+string(fm)+"---\n"))
 }
 
+// Reinstate undoes a withdrawal: withdrawn.md is set aside as withdrawn.reinstated-<time>.md,
+// keeping the record, and one dispatch starts so the ticket's next step runs. A withdrawal used to
+// be the only way to end a ticket whose step had failed, so it also stood for "start it over".
+func Reinstate(root, owner, repo, key string) error {
+	if !ticketKey.MatchString(key) {
+		return Refusal{http.StatusNotFound, "no such assignment"}
+	}
+	rt, err := os.OpenRoot(root)
+	if err != nil {
+		return err
+	}
+	defer rt.Close()
+	dir := path.Join(owner, repo, "tickets", key)
+	if !realDir(rt, path.Join(owner, repo)) || !realDir(rt, path.Join(owner, repo, "tickets")) || !realDir(rt, dir) {
+		return Refusal{http.StatusNotFound, "no such assignment"}
+	}
+	if _, ok := readTail(rt, path.Join(dir, "ticket.md"), recordLimit); !ok {
+		return Refusal{http.StatusNotFound, "no such assignment"}
+	}
+	name := path.Join(dir, "withdrawn.md")
+	if st, err := rt.Lstat(name); err != nil || !st.Mode().IsRegular() {
+		return Refusal{http.StatusConflict, key + " is not withdrawn"}
+	}
+	// Linked to its new name, then removed, so a record already set aside is never written over.
+	aside := path.Join(dir, "withdrawn.reinstated-"+time.Now().UTC().Format("20060102-150405")+".md")
+	if err := rt.Link(name, aside); errors.Is(err, fs.ErrExist) {
+		return Refusal{http.StatusConflict, "another change to " + key + " is under way; try again"}
+	} else if err != nil {
+		return err
+	}
+	if err := rt.Remove(name); err != nil {
+		rt.Remove(aside)
+		return err
+	}
+	if err := startDispatch(root); err != nil {
+		return Refusal{http.StatusBadGateway, fmt.Sprintf("%s is reinstated, but the dispatcher did not start (%v). The next run to end takes its next step, or sand dispatch on the Mac does now", key, err)}
+	}
+	return nil
+}
+
 // RemoveFromInbox takes the ticket keyed key out of a waiting inbox file, keeping every other row
 // byte for byte, and removes the file when no ticket is left. Only a waiting file is the page's to
 // change: one in done/ or rejected/ is the Mac's record of what it did.

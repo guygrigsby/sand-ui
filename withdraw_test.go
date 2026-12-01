@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -229,5 +230,54 @@ func TestInboxTaking(t *testing.T) {
 	}
 	if err := RemoveFromInbox(root, "o", "a", "20261201-000000-t.csv", "PLAT-1"); err == nil {
 		t.Error("removed a ticket from a file the Mac has claimed")
+	}
+}
+
+// Reinstating sets withdrawn.md aside, kept as the record of the withdrawal, and starts a dispatch
+// so the ticket's next step runs.
+func TestReinstate(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "o", "r", "tickets", "PLAT-1")
+	writeFile(t, filepath.Join(dir, "ticket.md"), "---\nkey: PLAT-1\nagent: baal\n---\n")
+	withdrawn := "---\nreason: failed\nwithdrawn_at: x\n---\n"
+	writeFile(t, filepath.Join(dir, "withdrawn.md"), withdrawn)
+	var dispatched []string
+	startDispatch = func(base string) error { dispatched = append(dispatched, base); return nil }
+
+	if err := Reinstate(root, "o", "r", "PLAT-1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "withdrawn.md")); err == nil {
+		t.Error("withdrawn.md is still there")
+	}
+	kept, _ := filepath.Glob(filepath.Join(dir, "withdrawn.reinstated-*.md"))
+	if len(kept) != 1 {
+		t.Fatalf("set aside %v", kept)
+	}
+	if b, _ := os.ReadFile(kept[0]); string(b) != withdrawn {
+		t.Errorf("record = %q", b)
+	}
+	if len(dispatched) != 1 || dispatched[0] != root {
+		t.Errorf("dispatched %v", dispatched)
+	}
+	if got := Assignments(root, nil); got[0].State == "withdrawn" {
+		t.Error("still withdrawn")
+	}
+
+	var no Refusal
+	for _, c := range []struct {
+		name, key string
+		code      int
+	}{
+		{"not withdrawn", "PLAT-1", http.StatusConflict},
+		{"no such ticket", "PLAT-9", http.StatusNotFound},
+		{"bad key", "../x", http.StatusNotFound},
+	} {
+		if err := Reinstate(root, "o", "r", c.key); !errors.As(err, &no) || no.Code != c.code {
+			t.Errorf("%s: %v, want %d", c.name, err, c.code)
+		}
+	}
+	if len(dispatched) != 1 {
+		t.Errorf("a refused reinstate dispatched: %v", dispatched)
 	}
 }

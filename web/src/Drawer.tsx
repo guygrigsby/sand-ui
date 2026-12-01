@@ -110,6 +110,7 @@ export default function Drawer({ assignment, run, log, onClose, docked }: {
           </details>
         )}
         {assignment && assignment.state !== 'withdrawn' && <Withdraw a={assignment} running={run?.state === 'running'} />}
+        {assignment?.state === 'withdrawn' && <Reinstate a={assignment} />}
       </aside>
     </div>
   )
@@ -191,6 +192,26 @@ function AuditInput({ a, run }: { a: Assignment; run: string }) {
     {input.commits && <pre className="prompt">{input.commits}</pre>}
     {input.diff && <pre className="prompt">{input.diff}</pre>}
   </>
+}
+
+// Reinstate undoes a withdrawal. The withdrawal stays on the box as a record, and the ticket's
+// next step starts.
+function Reinstate({ a }: { a: Assignment }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const reinstate = async () => {
+    setBusy(true); setError('')
+    const why = await act(`/api/reinstate/${a.owner}/${a.repo}/${a.key}`)
+    setBusy(false)
+    if (why) setError(why)
+  }
+  return (
+    <div className="withdraw">
+      <p className="muted">Reinstating puts {cap(a.agent)} back on {a.key} and starts its next step. The withdrawal stays on the box as a record.</p>
+      {error && <p className="error" role="alert">{error}</p>}
+      <button type="button" className="quiet" disabled={busy} onClick={reinstate}>{busy ? 'Reinstating…' : `Reinstate ${cap(a.agent)}`}</button>
+    </div>
+  )
 }
 
 // Actions are the commands this state calls for, on whichever machine runs them.

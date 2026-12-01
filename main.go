@@ -193,6 +193,14 @@ func routes(root string, changes *Changes, web fs.FS) *http.ServeMux {
 		}
 		answer(w, Withdraw(root, owner, repo, r.PathValue("key"), string(reason)))
 	})
+	mux.HandleFunc("POST /api/reinstate/{owner}/{repo}/{key}", func(w http.ResponseWriter, r *http.Request) {
+		owner, repo := r.PathValue("owner"), r.PathValue("repo")
+		if !segment.MatchString(owner) || !segment.MatchString(repo) {
+			http.Error(w, "bad repo", http.StatusBadRequest)
+			return
+		}
+		answer(w, Reinstate(root, owner, repo, r.PathValue("key")))
+	})
 	mux.HandleFunc("POST /api/help/{owner}/{repo}/{id}/answer", func(w http.ResponseWriter, r *http.Request) {
 		owner, repo := r.PathValue("owner"), r.PathValue("repo")
 		if !segment.MatchString(owner) || !segment.MatchString(repo) {
