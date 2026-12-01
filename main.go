@@ -193,6 +193,19 @@ func routes(root string, changes *Changes, web fs.FS) *http.ServeMux {
 		}
 		answer(w, Withdraw(root, owner, repo, r.PathValue("key"), string(reason)))
 	})
+	mux.HandleFunc("POST /api/help/{owner}/{repo}/{id}/answer", func(w http.ResponseWriter, r *http.Request) {
+		owner, repo := r.PathValue("owner"), r.PathValue("repo")
+		if !segment.MatchString(owner) || !segment.MatchString(repo) {
+			http.Error(w, "bad repo", http.StatusBadRequest)
+			return
+		}
+		text, err := io.ReadAll(http.MaxBytesReader(w, r.Body, recordLimit))
+		if err != nil {
+			http.Error(w, "the answer is too long", http.StatusRequestEntityTooLarge)
+			return
+		}
+		answer(w, AnswerHelp(root, owner, repo, r.PathValue("id"), string(text)))
+	})
 	mux.HandleFunc("POST /api/inbox/{owner}/{repo}/{file}/remove", func(w http.ResponseWriter, r *http.Request) {
 		owner, repo := r.PathValue("owner"), r.PathValue("repo")
 		if !segment.MatchString(owner) || !segment.MatchString(repo) {

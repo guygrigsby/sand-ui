@@ -224,17 +224,36 @@ func realDir(rt *os.Root, name string) bool {
 	return err == nil && st.IsDir()
 }
 
-// writeNew writes a file that must not exist yet, through a .tmp and a rename so no reader sees
-// half of it.
+// writeNew writes a file that must not exist yet, through a .tmp and a hard link so no reader
+// sees half of it. A link fails where a file is already there, so two writers cannot both win,
+// which a check before a rename would let them.
 func writeNew(rt *os.Root, name string, b []byte) error {
-	if _, err := rt.Lstat(name); err == nil {
+	if err := writeTemp(rt, name, b); err != nil {
+		return err
+	}
+	defer rt.Remove(name + ".tmp")
+	err := rt.Link(name+".tmp", name)
+	if errors.Is(err, fs.ErrExist) {
 		return Refusal{http.StatusConflict, path.Base(name) + " already exists"}
 	}
-	return replace(rt, name, b)
+	return err
 }
 
 // replace puts b at name in one rename, through a .tmp only this call created.
 func replace(rt *os.Root, name string, b []byte) error {
+	if err := writeTemp(rt, name, b); err != nil {
+		return err
+	}
+	err := rt.Rename(name+".tmp", name)
+	if err != nil {
+		rt.Remove(name + ".tmp")
+	}
+	return err
+}
+
+// writeTemp writes b to name's .tmp, which it creates, so a .tmp of another write is never
+// written over.
+func writeTemp(rt *os.Root, name string, b []byte) error {
 	f, err := rt.OpenFile(name+".tmp", os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 	if errors.Is(err, fs.ErrExist) {
 		return Refusal{http.StatusConflict, "another change to " + path.Base(name) + " is under way; try again"}
@@ -245,9 +264,6 @@ func replace(rt *os.Root, name string, b []byte) error {
 	_, werr := f.Write(b)
 	if cerr := f.Close(); werr == nil {
 		werr = cerr
-	}
-	if werr == nil {
-		werr = rt.Rename(name+".tmp", name)
 	}
 	if werr != nil {
 		rt.Remove(name + ".tmp")

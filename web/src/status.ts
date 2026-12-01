@@ -31,6 +31,7 @@ function askingHelp(a: Assignment, run?: Run): Status {
   const h = a.help?.find(h => !h.resumedRun)
   const tone = 'running'
   if (!h) return { label: 'Asking for help', detail: '', tone }
+  if (h.to === 'operator' && !h.outcome) return { label: 'Asks you', detail: h.question.split('\n')[0], tone: 'stopped' }
   if (h.outcome === 'refused') return { label: 'Help refused', detail: h.answer ?? '', tone }
   if (h.answer) return { label: 'Help answered', detail: `${cap(h.helper ?? '')} answered. The agent resumes next.`, tone }
   if (h.helper) return { label: 'Asking for help', detail: `${cap(h.helper)} is answering: ${run?.activity || 'started, nothing said yet.'}`, tone }
@@ -40,6 +41,9 @@ function askingHelp(a: Assignment, run?: Run): Status {
 // dispatchError is the step sand's dispatcher cannot take for the assignment: on its ticket, or on
 // a help request of its still open.
 export const dispatchError = (a: Assignment) => a.dispatchError ?? a.help?.find(h => !h.resumedRun && h.dispatchError)?.dispatchError
+
+// question is the assignment's question to the operator still waiting for an answer.
+export const question = (a: Assignment) => a.state === 'asking-help' ? a.help?.find(h => h.to === 'operator' && !h.outcome && !h.resumedRun) : undefined
 
 // isReady reports whether sand up would open the assignment's PR: its agent is done, and its
 // audit's findings went back to the agent and that run has ended.
@@ -56,6 +60,8 @@ export function needs(b: Board): Need[] {
     const open = run ? `run:${runKey(run)}` : undefined
     const who = `${cap(a.agent)} on ${a.key}`
     if (a.state === 'failed') out.push({ id: `f-${a.key}`, title: `${who} failed`, action: 'Read the log, then start it again from the Mac.', open })
+    const q = question(a)
+    if (q) out.push({ id: `q-${a.key}-${q.id}`, title: `${who} asks you`, action: q.question.split('\n')[0], open })
     if (a.state === 'stuck')
       out.push({ id: `d-${a.key}`, title: `${who} is stuck`, action: 'The box\'s dispatcher cannot take its next step. Fix what it says, then run it again from the Mac:', command: 'sand dispatch', open })
     if (a.state === 'audit-failed')

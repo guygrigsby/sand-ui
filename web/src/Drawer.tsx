@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { age, assignmentStatus, cap, dispatchError, isQuiet, isReady } from './status'
-import type { Assignment, LogLine, Run } from './types'
+import { age, assignmentStatus, cap, dispatchError, isQuiet, isReady, question } from './status'
+import type { Assignment, HelpRequest, LogLine, Run } from './types'
 import { act } from './api'
 import { Command } from './ui'
 
@@ -50,6 +50,7 @@ export default function Drawer({ assignment, run, log, onClose, docked }: {
         )}
 
         <Actions assignment={assignment} run={run} />
+        {assignment && question(assignment) && <Answer key={question(assignment)!.id} a={assignment} h={question(assignment)!} />}
         {assignment?.state === 'stuck' && <pre className="prompt">{dispatchError(assignment)?.error}</pre>}
 
         {run ? <Log lines={log} /> : <p className="muted">No run yet: the Mac has assigned it, and its agent has not started.</p>}
@@ -143,6 +144,33 @@ function Withdraw({ a, running }: { a: Assignment; running: boolean }) {
       <div className="row end">
         <button type="button" className="quiet" onClick={() => setOpen(false)}>Cancel</button>
         <button type="submit" className="primary danger" disabled={busy || !reason.trim()}>{busy ? 'Withdrawing…' : `Withdraw ${cap(a.agent)}`}</button>
+      </div>
+    </form>
+  )
+}
+
+// Answer is the operator's reply to an agent's question. The answer goes back as the agent's next
+// prompt, and the first one sent is the one it gets.
+function Answer({ a, h }: { a: Assignment; h: HelpRequest }) {
+  const [text, setText] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setBusy(true); setError('')
+    const why = await act(`/api/help/${a.owner}/${a.repo}/${h.id}/answer`, text)
+    setBusy(false)
+    if (why) setError(why)
+  }
+  return (
+    <form className="withdraw open" onSubmit={submit}>
+      <label htmlFor="answer">{cap(h.from)} asks you, on <span className="key">{h.ticket}</span>:</label>
+      <pre className="prompt">{h.question}</pre>
+      <textarea id="answer" rows={4} value={text} onChange={e => setText(e.target.value)} required />
+      <p className="muted">Your answer resumes {cap(h.from)}'s session as its next prompt. The question was written on the box, where any agent could have written it.</p>
+      {error && <p className="error" role="alert">{error}</p>}
+      <div className="row end">
+        <button type="submit" className="primary" disabled={busy || !text.trim()}>{busy ? 'Sending…' : `Answer ${cap(h.from)}`}</button>
       </div>
     </form>
   )
