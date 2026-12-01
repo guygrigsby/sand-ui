@@ -15,8 +15,8 @@ waiting in the inbox can be removed from its CSV, the other rows kept byte for b
 to the inbox: A Jira CSV dropped on the Tickets page is checked against the same rules
 `sand new` applies and shown ticket by ticket, each with a checkbox. Adding it writes
 `<owner>/<repo>/inbox/<UTC time>-<name>.csv` on the box: the header and the picked rows, each byte
-for byte as uploaded, or the whole file when every ticket is picked. Nothing is sent anywhere. The box cannot reach the Mac, so the Mac takes the inbox: in that repo's
-checkout there, `sand new --inbox` lists each waiting CSV's tickets, asks, assigns the ones you
+for byte as uploaded, or the whole file when every ticket is picked. Nothing is sent anywhere. The box cannot reach the Mac, so the Mac takes the inbox: from any
+directory there, `sand new --inbox` takes every repo's inbox at once, lists each waiting CSV's tickets, asks, assigns the ones you
 confirm, and moves the file to `inbox/done/`, or to `inbox/rejected/` with an `.error` beside it
 when you decline it or it does not parse. The page shows which.
 

@@ -115,7 +115,7 @@ export default function Upload({ repos, inbox, repo: scope }: { repos: string[];
         <h2 id="inbox">Inbox for {target || 'this box'}</h2>
         {mine.some(f => f.state === 'waiting') && (
           <div className="take">
-            <p>To start what is waiting, run this in your checkout of {target} on the Mac. It lists each file's tickets and asks before it assigns any.</p>
+            <p>To start what is waiting, run this on the Mac, from any directory. It takes every repo's inbox, lists each file's tickets and asks before it assigns any.</p>
             <Command text="sand new --inbox" where="Mac" />
           </div>
         )}

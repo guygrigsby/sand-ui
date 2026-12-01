@@ -145,13 +145,12 @@ function Inbound({ inbox, query }: { inbox: Board['inbox']; query: string }) {
     .flatMap(f => (f.tickets ?? []).map(t => ({ ...t, owner: f.owner, name: f.repo, repo: `${f.owner}/${f.repo}`, file: f.name, taking: f.state === 'taking' })))
   const shown = waiting.filter(t => matches(query, t.key, t.summary, t.repo))
   if (shown.length === 0) return null
-  const repos = [...new Set(shown.map(t => t.repo))]
   return (
     <section className="inbound" aria-labelledby="inbound">
       <div className="panel-head">
         <h2 id="inbound">Waiting in the inbox <span className="n">{shown.length}</span></h2>
       </div>
-      <p className="muted">Added here, not yet given to an agent. In {repos.length === 1 ? `your checkout of ${repos[0]}` : 'each repo\'s checkout'} on the Mac run <Command text="sand new --inbox" /> to assign them.</p>
+      <p className="muted">Added here, not yet given to an agent. On the Mac, from any directory, run <Command text="sand new --inbox" /> to assign them; it takes every repo's inbox at once.</p>
       <ul className="held">{shown.map(t => (
         <li key={`${t.repo}/${t.key}/${t.file}`}><span className="key">{t.key}</span> {t.summary} <span className="muted">· {t.repo}</span>
           {' '}{t.taking ? <span className="state taking">Being taken on the Mac</span> : <RemoveTicket owner={t.owner} repo={t.name} file={t.file} ticket={t.key} />}</li>
