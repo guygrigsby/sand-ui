@@ -15,6 +15,7 @@ export function assignmentStatus(a: Assignment, run?: Run): Status {
     case 'auditing': return { label: 'Being audited', detail: run?.activity || 'The audit is reading the branch.', tone: 'running' }
     case 'answering-audit': return { label: 'Answering its audit', detail: run?.activity || 'Resumed with the audit\'s findings.', tone: 'running' }
     case 'audit-failed': return { label: 'Audit failed', detail: 'The audit never produced a report. Its record says why.', tone: 'failed' }
+    case 'audit-forged': return { label: 'Audit not on record', detail: 'Its audit files name no audit the box\'s dispatcher ran.', tone: 'failed' }
     case 'withdrawn': return { label: 'Withdrawn', detail: a.withdrawal?.reason ?? '', tone: 'withdrawn' }
     case 'idle':
       if (a.publication) return { label: `PR #${a.publication.pr} open`, detail: a.prTitle ?? '', tone: 'finished' }
@@ -59,6 +60,8 @@ export function needs(b: Board): Need[] {
       out.push({ id: `d-${a.key}`, title: `${who} is stuck`, action: 'The box\'s dispatcher cannot take its next step. Fix what it says, then run it again from the Mac:', command: 'sand dispatch', open })
     if (a.state === 'audit-failed')
       out.push({ id: `a-${a.key}`, title: `${cap(a.agent)}'s audit of ${a.key} failed`, action: 'Its record says why. Fix that, then run it again from the Mac:', command: 'sand dispatch', open })
+    if (a.state === 'audit-forged')
+      out.push({ id: `g-${a.key}`, title: `${cap(a.agent)}'s audit of ${a.key} is not on record`, action: `sand up will not open its PR. Delete audit-run.md, audit.md and audit-resumed.md in tickets/${a.key}/, then audit it again from the Mac:`, command: 'sand dispatch', open })
     if (a.state === 'idle' && a.prTitle && !a.publication && !a.audit)
       out.push({ id: `w-${a.key}`, title: `${who} is waiting for its audit`, action: 'Its audit has not started. Start it from the Mac:', command: 'sand dispatch', open })
     if (isReady(a))

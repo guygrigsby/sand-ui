@@ -15,7 +15,7 @@ export type HelpRequest = {
   helper?: string; helperRun?: string; outcome?: string; answer?: string; resumedRun?: string; dispatchError?: DispatchError
 }
 export type DispatchError = { at: string; error: string }
-export type Audit = { run: string; startedAt: string; outcome?: string; report?: string; resumedRun?: string }
+export type Audit = { run: string; startedAt: string; outcome?: string; report?: string; resumedRun?: string; forged?: boolean }
 export type InboxFile = { owner: string; repo: string; name: string; state: string; error?: string; tickets: Ticket[] | null }
 export type Ticket = { key: string; summary: string; description?: string }
 export type Board = { runs: Run[]; assignments: Assignment[]; inbox: InboxFile[]; repos: string[] }

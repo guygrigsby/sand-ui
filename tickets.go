@@ -7,11 +7,13 @@ package main
 // runs that name the ticket (sand docs/specs/tickets.md, States), never stored.
 
 import (
+	"bytes"
 	"os"
 	"path"
 	"regexp"
 	"sort"
 	"strings"
+	"syscall"
 )
 
 // Assignment is one ticket that one named agent works, in its own worktree on its own branch.
@@ -63,6 +65,8 @@ type Audit struct {
 	Outcome    string `json:"outcome,omitempty" yaml:"-"`    // done or failed; empty while it runs
 	Report     string `json:"report,omitempty" yaml:"-"`     // what the audit found, or why it failed
 	ResumedRun string `json:"resumedRun,omitempty" yaml:"-"` // the agent's resume run, or none with no session
+	ReportRun  string `json:"-" yaml:"-"`                    // the run audit.md says wrote the report
+	Forged     bool   `json:"forged,omitempty" yaml:"-"`     // the markers match no audit and resume the dispatcher ran
 }
 
 // HelpRequest is one agent's question to another, in help/<id>/: request.md from the asker, then
@@ -105,6 +109,10 @@ func Assignments(root string, runs []Run) []Assignment {
 	}
 	defer rt.Close()
 	help := helpRequests(rt)
+	byID := map[string]*Run{}
+	for i, r := range runs {
+		byID[path.Join(r.Owner, r.Repo, r.ID)] = &runs[i]
+	}
 	for _, p := range glob(rt, "tickets/*/ticket.md") {
 		parts := strings.Split(p, "/") // owner/repo/tickets/KEY/ticket.md
 		if !ticketKey.MatchString(parts[3]) {
@@ -138,6 +146,9 @@ func Assignments(root string, runs []Run) []Assignment {
 			}
 		}
 		a.Audit = readAudit(rt, dir)
+		if a.Audit != nil && a.Audit.Outcome == "done" {
+			a.Audit.Forged = !auditOnRecord(rt, &a, byID)
+		}
 		a.DispatchError = readDispatchError(rt, dir)
 		a.Help = help[path.Join(a.Owner, a.Repo, a.Key)]
 		a.State = assignmentState(&a, runs)
@@ -160,9 +171,10 @@ func readAudit(rt *os.Root, dir string) *Audit {
 	if f, ok := readTail(rt, path.Join(dir, "audit.md"), recordLimit); ok {
 		var rep struct {
 			Outcome string `yaml:"outcome"`
+			Run     string `yaml:"run"`
 		}
 		if body, ok := frontMatter(f, &rep); ok {
-			au.Outcome, au.Report = rep.Outcome, strings.TrimSpace(string(body))
+			au.Outcome, au.ReportRun, au.Report = rep.Outcome, rep.Run, strings.TrimSpace(string(body))
 		}
 	}
 	if f, ok := readTail(rt, path.Join(dir, "audit-resumed.md"), recordLimit); ok {
@@ -223,6 +235,61 @@ func helpRequests(rt *os.Root) map[string][]HelpRequest {
 		out[key] = append(out[key], h)
 	}
 	return out
+}
+
+// auditOnRecord reports whether a done audit's markers name runs the dispatcher would have made
+// for this ticket, the check sand up makes before it opens the PR: audit.md's run is an audit of
+// the ticket whose log holds the report's head, and audit-resumed.md names none or a resume of
+// it. Everything on the box runs as one user, so this stops a careless forgery, not a determined
+// one.
+func auditOnRecord(rt *os.Root, a *Assignment, byID map[string]*Run) bool {
+	of := func(id, kind string) bool {
+		r := byID[path.Join(a.Owner, a.Repo, id)]
+		return runIDPattern.MatchString(id) && r != nil && r.Kind == kind && r.Ticket == a.Key
+	}
+	au := a.Audit
+	if !of(au.ReportRun, "audit") || !logHas(rt, path.Join(a.Owner, a.Repo, "runs", au.ReportRun, "log"), auditReportHead) {
+		return false
+	}
+	return au.ResumedRun == "" || au.ResumedRun == "none" || of(au.ResumedRun, "resume")
+}
+
+// auditReportHead begins every report a real audit writes, as sand's dispatcher requires.
+const auditReportHead = "AUDIT REPORT"
+
+// logChunk is how much of a log logHas reads at a time.
+const logChunk = 64 << 10
+
+// logHas reports whether the regular file name holds s anywhere. It reads in chunks, so a long
+// log is never held whole.
+// ponytail: reads the whole log on every board fetch; cache by size and mtime if audit logs grow.
+func logHas(rt *os.Root, name, s string) bool {
+	f, err := rt.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	if st, err := f.Stat(); err != nil || !st.Mode().IsRegular() {
+		return false
+	}
+	want := []byte(s)
+	keep := len(want) - 1 // the tail carried into the next chunk, in case s straddles two
+	buf := make([]byte, keep+logChunk)
+	have := 0
+	for {
+		n, err := f.Read(buf[have:])
+		have += n
+		if bytes.Contains(buf[:have], want) {
+			return true
+		}
+		if err != nil {
+			return false
+		}
+		if have > keep {
+			copy(buf, buf[have-keep:have])
+			have = keep
+		}
+	}
 }
 
 // readDispatchError reads dir's dispatch-error.md, or nil when the dispatcher has none there.
@@ -291,6 +358,8 @@ func assignmentState(a *Assignment, runs []Run) string {
 		return "auditing"
 	case au.Outcome != "done":
 		return "audit-failed"
+	case au.Forged:
+		return "audit-forged"
 	case au.ResumedRun == "":
 		return "answering-audit"
 	}

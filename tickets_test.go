@@ -284,30 +284,50 @@ func TestAssignmentStateFollowsItsAgent(t *testing.T) {
 }
 
 // sand's dispatcher audits a finished branch, then resumes the agent with the findings. Its
-// markers in tickets/<key>/ move the state on while the agent's own run has ended.
+// markers in tickets/<key>/ move the state on while the agent's own run has ended. The markers are
+// the agent's to write, so the state also checks them against the runs, the way sand up does.
 func TestAssignmentAudit(t *testing.T) {
-	work := Run{ID: "1", Owner: "o", Repo: "r", Ticket: "PLAT-1", Kind: "work", State: "finished"}
-	audit := Run{ID: "2", Owner: "o", Repo: "r", Ticket: "PLAT-1", Kind: "audit", State: "finished"}
-	resume := func(state string) Run {
-		return Run{ID: "3", Owner: "o", Repo: "r", Ticket: "PLAT-1", Kind: "resume", State: state}
+	const (
+		workID   = "20261201-100000-aaaaaa"
+		auditID  = "20261201-110000-bbbbbb"
+		resumeID = "20261201-120000-cccccc"
+	)
+	run := func(id, kind, state string) Run {
+		return Run{ID: id, Owner: "o", Repo: "r", Ticket: "PLAT-1", Kind: kind, State: state}
 	}
+	work, audit := run(workID, "work", "finished"), run(auditID, "audit", "finished")
+	started := "run: " + auditID
+	done := "outcome: done\nrun: " + auditID
+	resumed := "run: " + resumeID
 	for _, c := range []struct {
-		name    string
-		markers map[string]string
-		runs    []Run
-		state   string
+		name     string
+		markers  map[string]string
+		runs     []Run
+		auditLog string
+		state    string
 	}{
-		{"no audit yet", nil, []Run{work}, "idle"},
-		{"audit running", map[string]string{"audit-run.md": "run: 2\nstarted_at: x"},
-			[]Run{{ID: "2", Owner: "o", Repo: "r", Ticket: "PLAT-1", Kind: "audit", State: "running"}, work}, "auditing"},
-		{"audit failed", map[string]string{"audit-run.md": "run: 2", "audit.md": "outcome: failed\nrun: 2"}, []Run{audit, work}, "audit-failed"},
-		{"report in, resume not started", map[string]string{"audit-run.md": "run: 2", "audit.md": "outcome: done\nrun: 2"}, []Run{audit, work}, "answering-audit"},
-		{"answering", map[string]string{"audit-run.md": "run: 2", "audit.md": "outcome: done\nrun: 2", "audit-resumed.md": "run: 3"},
-			[]Run{resume("running"), audit, work}, "answering-audit"},
-		{"answered", map[string]string{"audit-run.md": "run: 2", "audit.md": "outcome: done\nrun: 2", "audit-resumed.md": "run: 3"},
-			[]Run{resume("finished"), audit, work}, "idle"},
-		{"no session to resume", map[string]string{"audit-run.md": "run: 2", "audit.md": "outcome: done\nrun: 2", "audit-resumed.md": "run: none"},
-			[]Run{audit, work}, "idle"},
+		{"no audit yet", nil, []Run{work}, "", "idle"},
+		{"audit running", map[string]string{"audit-run.md": started + "\nstarted_at: x"}, []Run{run(auditID, "audit", "running"), work}, "", "auditing"},
+		{"audit failed", map[string]string{"audit-run.md": started, "audit.md": "outcome: failed\nrun: " + auditID}, []Run{audit, work}, "no login", "audit-failed"},
+		{"report in, resume not started", map[string]string{"audit-run.md": started, "audit.md": done}, []Run{audit, work}, "AUDIT REPORT\n", "answering-audit"},
+		{"answering", map[string]string{"audit-run.md": started, "audit.md": done, "audit-resumed.md": resumed},
+			[]Run{run(resumeID, "resume", "running"), audit, work}, "AUDIT REPORT\n", "answering-audit"},
+		{"answered", map[string]string{"audit-run.md": started, "audit.md": done, "audit-resumed.md": resumed},
+			[]Run{run(resumeID, "resume", "finished"), audit, work}, "AUDIT REPORT\n", "idle"},
+		{"no session to resume", map[string]string{"audit-run.md": started, "audit.md": done, "audit-resumed.md": "run: none"},
+			[]Run{audit, work}, "AUDIT REPORT\n", "idle"},
+		{"report from no audit run", map[string]string{"audit-run.md": started, "audit.md": "outcome: done\nrun: " + workID, "audit-resumed.md": "run: none"},
+			[]Run{audit, work}, "AUDIT REPORT\n", "audit-forged"},
+		{"report not in the audit's log", map[string]string{"audit-run.md": started, "audit.md": done, "audit-resumed.md": "run: none"},
+			[]Run{audit, work}, "error: no login\n", "audit-forged"},
+		{"report from another ticket's audit", map[string]string{"audit-run.md": started, "audit.md": done, "audit-resumed.md": "run: none"},
+			[]Run{{ID: auditID, Owner: "o", Repo: "r", Ticket: "PLAT-2", Kind: "audit", State: "finished"}, work}, "AUDIT REPORT\n", "audit-forged"},
+		{"report run not a run id", map[string]string{"audit-run.md": started, "audit.md": "outcome: done\nrun: ../x", "audit-resumed.md": "run: none"},
+			[]Run{audit, work}, "AUDIT REPORT\n", "audit-forged"},
+		{"resumed in the work run", map[string]string{"audit-run.md": started, "audit.md": done, "audit-resumed.md": "run: " + workID},
+			[]Run{audit, work}, "AUDIT REPORT\n", "audit-forged"},
+		{"resumed in no run", map[string]string{"audit-run.md": started, "audit.md": done, "audit-resumed.md": resumed},
+			[]Run{audit, work}, "AUDIT REPORT\n", "audit-forged"},
 	} {
 		root := t.TempDir()
 		dir := filepath.Join(root, "o", "r", "tickets", "PLAT-1")
@@ -315,6 +335,7 @@ func TestAssignmentAudit(t *testing.T) {
 		for name, fm := range c.markers {
 			writeFile(t, filepath.Join(dir, name), "---\n"+fm+"\n---\n\nthe report\n")
 		}
+		writeFile(t, filepath.Join(root, "o", "r", "runs", auditID, "log"), "thinking\n"+c.auditLog)
 		got := Assignments(root, c.runs)
 		if len(got) != 1 {
 			t.Fatalf("%s: %d assignments", c.name, len(got))
@@ -322,9 +343,27 @@ func TestAssignmentAudit(t *testing.T) {
 		if got[0].State != c.state {
 			t.Errorf("%s: state %q, want %q", c.name, got[0].State, c.state)
 		}
-		if au := got[0].Audit; c.markers["audit.md"] != "" && (au == nil || au.Report != "the report" || au.Run != "2") {
+		if au := got[0].Audit; c.markers["audit.md"] != "" && (au == nil || au.Report != "the report" || au.Run != auditID) {
 			t.Errorf("%s: audit %+v", c.name, au)
 		}
+	}
+}
+
+// The log check reads in chunks, so the head can straddle two of them.
+func TestLogHas(t *testing.T) {
+	root := t.TempDir()
+	body := strings.Repeat("x", logChunk-5) + "AUDIT REPORT\n"
+	writeFile(t, filepath.Join(root, "log"), body)
+	rt, err := os.OpenRoot(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rt.Close()
+	if !logHas(rt, "log", "AUDIT REPORT") {
+		t.Error("missed a head across two chunks")
+	}
+	if logHas(rt, "log", "AUDIT REPORTS") {
+		t.Error("found what is not there")
 	}
 }
 
