@@ -10,14 +10,22 @@ export function assignmentStatus(a: Assignment, run?: Run): Status {
     case 'queued': return { label: 'Waiting to start', detail: 'Assigned on the Mac, no run yet.', tone: 'queued' }
     case 'failed': return { label: 'Failed', detail: run?.end?.outcome === 'lost' || run?.state === 'lost'
       ? 'Its run vanished without an end: a reboot or a crash.' : 'Its last run failed. The log says why.', tone: 'failed' }
+    case 'auditing': return { label: 'Being audited', detail: run?.activity || 'The audit is reading the branch.', tone: 'running' }
+    case 'answering-audit': return { label: 'Answering its audit', detail: run?.activity || 'Resumed with the audit\'s findings.', tone: 'running' }
+    case 'audit-failed': return { label: 'Audit failed', detail: 'The audit never produced a report. Its record says why.', tone: 'failed' }
     case 'withdrawn': return { label: 'Withdrawn', detail: a.withdrawal?.reason ?? '', tone: 'withdrawn' }
     case 'idle':
       if (a.publication) return { label: `PR #${a.publication.pr} open`, detail: a.prTitle ?? '', tone: 'finished' }
-      if (a.prTitle) return { label: 'Ready to publish', detail: a.prTitle, tone: 'ready' }
+      if (isReady(a)) return { label: 'Ready to publish', detail: a.prTitle ?? '', tone: 'ready' }
+      if (a.prTitle) return { label: 'Waiting for its audit', detail: 'Its audit has not started.', tone: 'stopped' }
       return { label: 'Stopped short', detail: 'Finished without a PR description. The log says why.', tone: 'stopped' }
   }
   return { label: a.state, detail: '', tone: 'unknown' }
 }
+
+// isReady reports whether sand up would open the assignment's PR: its agent is done, and its
+// audit's findings went back to the agent and that run has ended.
+export const isReady = (a: Assignment) => a.state === 'idle' && !!a.prTitle && !a.publication && a.audit?.outcome === 'done'
 
 // Need is one thing on the page that waits on the operator, and what to do about it.
 export type Need = { id: string; title: string; action: string; open?: string; command?: string }
@@ -30,7 +38,11 @@ export function needs(b: Board): Need[] {
     const open = run ? `run:${runKey(run)}` : undefined
     const who = `${cap(a.agent)} on ${a.key}`
     if (a.state === 'failed') out.push({ id: `f-${a.key}`, title: `${who} failed`, action: 'Read the log, then start it again from the Mac.', open })
-    if (a.state === 'idle' && a.prTitle && !a.publication)
+    if (a.state === 'audit-failed')
+      out.push({ id: `a-${a.key}`, title: `${who}'s audit failed`, action: 'Its record says why. Fix that, then run it again from the Mac:', command: 'sand dispatch', open })
+    if (a.state === 'idle' && a.prTitle && !a.publication && !a.audit)
+      out.push({ id: `w-${a.key}`, title: `${who} is waiting for its audit`, action: 'Its audit has not started. Start it from the Mac:', command: 'sand dispatch', open })
+    if (isReady(a))
       out.push({ id: `p-${a.key}`, title: `${who} is ready to publish`, action: 'Open the draft PR from the Mac:', command: 'sand up', open })
     if (a.state === 'idle' && !a.prTitle) out.push({ id: `s-${a.key}`, title: `${who} stopped without a PR description`, action: 'Its log says why the ticket could not be done.', open })
   }

@@ -5,6 +5,7 @@ import { runKey, type Assignment, type Board, type Run } from './types'
 import { Command, RemoveTicket } from './ui'
 
 const live = (state: string) => state === 'running'
+const busy = (a: Assignment) => assignmentStatus(a).tone === 'running'
 const lost = (state: string) => state === 'failed' || state === 'lost'
 
 // matches reports whether every word of the search appears somewhere in the fields.
@@ -33,13 +34,13 @@ export function OverviewView({ board, loaded, todo, query, selected, lastRun, on
   board: Board; loaded: boolean; todo: Need[]; query: string; selected: string | null
   lastRun: LastRun; onOpen: (sel: string) => void; onGo: (v: View) => void; onOrder: (ids: string[]) => void
 }) {
-  const workingNow = board.assignments.filter(a => live(a.state) && agentMatches(query, a, lastRun(a))).sort(byRank)
+  const workingNow = board.assignments.filter(a => busy(a) && agentMatches(query, a, lastRun(a))).sort(byRank)
   const recent = board.runs.filter(r => !live(r.state) && runMatches(query, r)).slice(0, 8)
   const shownNeeds = todo.filter(n => matches(query, n.title, n.action))
   useOrder([...shownNeeds.flatMap(n => n.open ? [n.open] : []), ...workingNow.map(agentId), ...recent.map(r => `run:${runKey(r)}`)], onOrder)
   if (!loaded) return <p className="empty">Reading the sands…</p>
 
-  const working = board.assignments.filter(a => live(a.state)).length
+  const working = board.assignments.filter(busy).length
   return (
     <div className="overview">
       <p className="summary">

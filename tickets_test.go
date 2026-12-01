@@ -282,3 +282,48 @@ func TestAssignmentStateFollowsItsAgent(t *testing.T) {
 		}
 	}
 }
+
+// sand's dispatcher audits a finished branch, then resumes the agent with the findings. Its
+// markers in tickets/<key>/ move the state on while the agent's own run has ended.
+func TestAssignmentAudit(t *testing.T) {
+	work := Run{ID: "1", Owner: "o", Repo: "r", Ticket: "PLAT-1", Kind: "work", State: "finished"}
+	audit := Run{ID: "2", Owner: "o", Repo: "r", Ticket: "PLAT-1", Kind: "audit", State: "finished"}
+	resume := func(state string) Run {
+		return Run{ID: "3", Owner: "o", Repo: "r", Ticket: "PLAT-1", Kind: "resume", State: state}
+	}
+	for _, c := range []struct {
+		name    string
+		markers map[string]string
+		runs    []Run
+		state   string
+	}{
+		{"no audit yet", nil, []Run{work}, "idle"},
+		{"audit running", map[string]string{"audit-run.md": "run: 2\nstarted_at: x"},
+			[]Run{{ID: "2", Owner: "o", Repo: "r", Ticket: "PLAT-1", Kind: "audit", State: "running"}, work}, "auditing"},
+		{"audit failed", map[string]string{"audit-run.md": "run: 2", "audit.md": "outcome: failed\nrun: 2"}, []Run{audit, work}, "audit-failed"},
+		{"report in, resume not started", map[string]string{"audit-run.md": "run: 2", "audit.md": "outcome: done\nrun: 2"}, []Run{audit, work}, "answering-audit"},
+		{"answering", map[string]string{"audit-run.md": "run: 2", "audit.md": "outcome: done\nrun: 2", "audit-resumed.md": "run: 3"},
+			[]Run{resume("running"), audit, work}, "answering-audit"},
+		{"answered", map[string]string{"audit-run.md": "run: 2", "audit.md": "outcome: done\nrun: 2", "audit-resumed.md": "run: 3"},
+			[]Run{resume("finished"), audit, work}, "idle"},
+		{"no session to resume", map[string]string{"audit-run.md": "run: 2", "audit.md": "outcome: done\nrun: 2", "audit-resumed.md": "run: none"},
+			[]Run{audit, work}, "idle"},
+	} {
+		root := t.TempDir()
+		dir := filepath.Join(root, "o", "r", "tickets", "PLAT-1")
+		writeFile(t, filepath.Join(dir, "ticket.md"), "---\nkey: PLAT-1\nagent: baal\n---\n")
+		for name, fm := range c.markers {
+			writeFile(t, filepath.Join(dir, name), "---\n"+fm+"\n---\n\nthe report\n")
+		}
+		got := Assignments(root, c.runs)
+		if len(got) != 1 {
+			t.Fatalf("%s: %d assignments", c.name, len(got))
+		}
+		if got[0].State != c.state {
+			t.Errorf("%s: state %q, want %q", c.name, got[0].State, c.state)
+		}
+		if au := got[0].Audit; c.markers["audit.md"] != "" && (au == nil || au.Report != "the report" || au.Run != "2") {
+			t.Errorf("%s: audit %+v", c.name, au)
+		}
+	}
+}

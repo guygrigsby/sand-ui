@@ -2,7 +2,8 @@ package main
 
 // Assignments are read from tickets/<KEY>/ on the box, written by `sand new` on the Mac: ticket.md
 // for the ticket and who works it, pr-title.txt and pr-description.md when the agent is done,
-// published.md and withdrawn.md as later facts. The state is derived from those and from the
+// published.md and withdrawn.md as later facts. sand's dispatcher on the box adds the audit's
+// markers there and help requests under help/. The state is derived from those and from the
 // runs that name the ticket (sand docs/specs/tickets.md, States), never stored.
 
 import (
@@ -32,6 +33,7 @@ type Assignment struct {
 	PRTitle     string       `json:"prTitle,omitempty" yaml:"-"`
 	Publication *Publication `json:"publication,omitempty" yaml:"-"`
 	Withdrawal  *Withdrawal  `json:"withdrawal,omitempty" yaml:"-"`
+	Audit       *Audit       `json:"audit,omitempty" yaml:"-"`
 	State       string       `json:"state" yaml:"-"`
 	LastRun     string       `json:"lastRun,omitempty" yaml:"-"`
 	Activity    string       `json:"activity" yaml:"-"`
@@ -49,6 +51,16 @@ type Publication struct {
 type Withdrawal struct {
 	Reason      string `json:"reason" yaml:"reason"`
 	WithdrawnAt string `json:"withdrawnAt" yaml:"withdrawn_at"`
+}
+
+// Audit is the audit of a finished branch: audit-run.md when its run starts, audit.md with the
+// report, and audit-resumed.md when the agent's session takes the findings.
+type Audit struct {
+	Run        string `json:"run" yaml:"run"`
+	StartedAt  string `json:"startedAt" yaml:"started_at"`
+	Outcome    string `json:"outcome,omitempty" yaml:"-"`    // done or failed; empty while it runs
+	Report     string `json:"report,omitempty" yaml:"-"`     // what the audit found, or why it failed
+	ResumedRun string `json:"resumedRun,omitempty" yaml:"-"` // the agent's resume run, or none with no session
 }
 
 // A ticket's key is a Jira key, or the number of a one-off task the page made up for work with no
@@ -99,6 +111,7 @@ func Assignments(root string, runs []Run) []Assignment {
 				a.Withdrawal = &w
 			}
 		}
+		a.Audit = readAudit(rt, dir)
 		a.State = assignmentState(&a, runs)
 		out = append(out, a)
 	}
@@ -106,32 +119,83 @@ func Assignments(root string, runs []Run) []Assignment {
 	return out
 }
 
+// readAudit reads the audit markers in a ticket's directory, or nil before its audit starts.
+func readAudit(rt *os.Root, dir string) *Audit {
+	f, ok := readTail(rt, path.Join(dir, "audit-run.md"), recordLimit)
+	if !ok {
+		return nil
+	}
+	var au Audit
+	if _, ok := frontMatter(f, &au); !ok {
+		return nil
+	}
+	if f, ok := readTail(rt, path.Join(dir, "audit.md"), recordLimit); ok {
+		var rep struct {
+			Outcome string `yaml:"outcome"`
+		}
+		if body, ok := frontMatter(f, &rep); ok {
+			au.Outcome, au.Report = rep.Outcome, strings.TrimSpace(string(body))
+		}
+	}
+	if f, ok := readTail(rt, path.Join(dir, "audit-resumed.md"), recordLimit); ok {
+		var res struct {
+			Run string `yaml:"run"`
+		}
+		if _, ok := frontMatter(f, &res); ok {
+			au.ResumedRun = res.Run
+		}
+	}
+	return &au
+}
+
 // assignmentState follows the state machine in sand's tickets spec: withdrawn once withdrawn,
 // queued before its agent's first run, then from that agent's last run: running, idle after it
 // finished or was stopped, failed after it failed or was lost. Help and audit runs are other
-// agents working in its worktree, so they set the last run shown but not the state. runs is
-// newest first, so the first match is last.
+// agents working in its worktree, so they set the last run shown but not the state. While the
+// agent is not running, its audit says auditing, audit-failed, or answering-audit until the
+// resumed run ends, the same gate sand up waits on. runs is newest first, so the first match is
+// last.
 func assignmentState(a *Assignment, runs []Run) string {
 	if a.Withdrawal != nil {
 		return "withdrawn"
 	}
-	for _, r := range runs {
+	var own *Run
+	for i, r := range runs {
 		if r.Ticket != a.Key || r.Owner != a.Owner || r.Repo != a.Repo {
 			continue
 		}
 		if a.LastRun == "" {
 			a.LastRun, a.Activity = r.ID, r.Activity
 		}
-		if r.Kind == "help" || r.Kind == "audit" {
-			continue
+		if r.Kind != "help" && r.Kind != "audit" {
+			own = &runs[i]
+			break
 		}
-		switch r.State {
-		case "finished", "stopped":
-			return "idle"
-		case "failed", stateLost:
-			return "failed"
-		}
-		return r.State // running or unknown
 	}
-	return "queued"
+	au := a.Audit
+	if own != nil && own.State == stateRunning {
+		if au != nil && own.ID == au.ResumedRun {
+			return "answering-audit"
+		}
+		return stateRunning
+	}
+	switch {
+	case au == nil:
+	case au.Outcome == "":
+		return "auditing"
+	case au.Outcome != "done":
+		return "audit-failed"
+	case au.ResumedRun == "":
+		return "answering-audit"
+	}
+	if own == nil {
+		return "queued"
+	}
+	switch own.State {
+	case "finished", "stopped":
+		return "idle"
+	case "failed", stateLost:
+		return "failed"
+	}
+	return own.State // unknown
 }

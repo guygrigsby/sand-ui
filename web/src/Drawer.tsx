@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { age, assignmentStatus, cap, isQuiet } from './status'
+import { age, assignmentStatus, cap, isQuiet, isReady } from './status'
 import type { Assignment, LogLine, Run } from './types'
 import { act } from './api'
 import { Command } from './ui'
@@ -68,6 +68,18 @@ export default function Drawer({ assignment, run, log, onClose, docked }: {
             <pre className="prompt">{assignment.description || 'The ticket has no description.'}</pre>
           </details>
         )}
+        {assignment?.audit && (
+          <details>
+            <summary>Audit</summary>
+            <dl>
+              <dt>Run</dt><dd className="mono">{assignment.audit.run}</dd>
+              <dt>Started</dt><dd>{age(assignment.audit.startedAt)} ago</dd>
+              <dt>Outcome</dt><dd>{assignment.audit.outcome ?? 'Still running'}</dd>
+              {assignment.audit.resumedRun && <><dt>Answered in</dt><dd className="mono">{assignment.audit.resumedRun === 'none' ? 'No session to resume' : assignment.audit.resumedRun}</dd></>}
+            </dl>
+            {assignment.audit.report && <pre className="prompt">{assignment.audit.report}</pre>}
+          </details>
+        )}
         {run && (
           <details>
             <summary>Run</summary>
@@ -124,7 +136,7 @@ function Withdraw({ a, running }: { a: Assignment; running: boolean }) {
 // Actions are the commands this state calls for, on whichever machine runs them.
 function Actions({ assignment, run }: { assignment?: Assignment; run?: Run }) {
   const items: { text: string; where: string; why: string }[] = []
-  if (assignment?.state === 'idle' && assignment.prTitle && !assignment.publication)
+  if (assignment && isReady(assignment))
     items.push({ text: 'sand up', where: 'Mac', why: 'Signs, pushes and opens the draft PR.' })
   if (run?.state === 'running')
     items.push({ text: `systemctl --user stop ${run.unit}`, where: 'box', why: 'Stops this run. Its log stays.' })
