@@ -162,7 +162,7 @@ export default function App() {
             selected={place.sel} lastRun={lastRun} onOpen={open} onOrder={setOrder} />}
           {place.view === 'runs' && <RunsView runs={scoped.runs} loaded={loaded} query={query} filter={runFilter} onFilter={setRunFilter}
             selected={place.sel} onOpen={open} onOrder={setOrder} />}
-          {place.view === 'tickets' && <Upload repos={board.repos} inbox={board.inbox} repo={place.repo} />}
+          {place.view === 'tickets' && <Upload key={place.repo ?? 'all'} repos={board.repos} inbox={board.inbox} repo={place.repo} />}
         </main>
       </div>
 

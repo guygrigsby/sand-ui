@@ -21,7 +21,10 @@ export default function Upload({ repos, inbox, repo: scope }: { repos: string[];
   const [sent, setSent] = useState('')
   const [busy, setBusy] = useState(false)
   const [over, setOver] = useState(false)
-  const target = repo || scope || repos[0] || ''
+  // The upload goes to the repo picked here, else the one the sidebar is on. With every repo in
+  // view nothing is picked for the operator: a CSV landing in a repo they never chose is worse
+  // than one more click.
+  const target = repo || scope || ''
 
   const post = async (f: File, to: string, check: boolean, keys?: string[]) => {
     const q = new URLSearchParams({ name: f.name, ...(check ? { check: '1' } : {}), ...(keys ? { keys: keys.join(',') } : {}) })
@@ -52,7 +55,9 @@ export default function Upload({ repos, inbox, repo: scope }: { repos: string[];
     } catch (e) { setError((e as Error).message) } finally { setBusy(false) }
   }
 
-  const mine = inbox.filter(f => `${f.owner}/${f.repo}` === target)
+  // The inbox follows the sidebar: one repo's files, or every repo's, grouped.
+  const mine = inbox.filter(f => !scope || `${f.owner}/${f.repo}` === scope)
+  const groups = [...new Set(mine.map(f => `${f.owner}/${f.repo}`))].map(r => ({ repo: r, files: mine.filter(f => `${f.owner}/${f.repo}` === r) }))
   const n = picked.size
   const toggle = (key: string) => setPicked(p => { const q = new Set(p); if (q.has(key)) q.delete(key); else q.add(key); return q })
   const all = !!tickets && picked.size === tickets.length
@@ -65,15 +70,16 @@ export default function Upload({ repos, inbox, repo: scope }: { repos: string[];
             <div className="row">
               <label htmlFor="repo">Repo</label>
               <select id="repo" value={target} onChange={e => { setRepo(e.target.value); if (file) choose(file, e.target.value) }}>
+                {!target && <option value="">Pick a repo</option>}
                 {repos.map(r => <option key={r}>{r}</option>)}
               </select>
             </div>
-            <label className={`drop ${over ? 'over' : ''}`}
+            <label className={`drop ${over ? 'over' : ''} ${target ? '' : 'off'}`} aria-disabled={!target}
               onDragOver={e => { e.preventDefault(); setOver(true) }} onDragLeave={() => setOver(false)}
-              onDrop={e => { e.preventDefault(); setOver(false); choose(e.dataTransfer.files[0] ?? null) }}>
-              <input type="file" accept=".csv,text/csv" className="visually-hidden" key={file?.name ?? 'none'}
+              onDrop={e => { e.preventDefault(); setOver(false); if (target) choose(e.dataTransfer.files[0] ?? null) }}>
+              <input type="file" accept=".csv,text/csv" className="visually-hidden" key={file?.name ?? 'none'} disabled={!target}
                 onChange={e => choose(e.target.files?.[0] ?? null)} />
-              <span className="drop-main">{file ? file.name : 'Drop a Jira CSV export here, or choose one'}</span>
+              <span className="drop-main">{!target ? 'Pick the repo the tickets are for first' : file ? file.name : 'Drop a Jira CSV export here, or choose one'}</span>
               <span className="drop-sub">{file ? 'Choose a different file' : 'Needs the Issue key and Summary columns. Description is read when present.'}</span>
             </label>
 
@@ -112,32 +118,35 @@ export default function Upload({ repos, inbox, repo: scope }: { repos: string[];
 
       </section>
       <section className="upload inbox" aria-labelledby="inbox">
-        <h2 id="inbox">Inbox for {target || 'this box'}</h2>
+        <h2 id="inbox">{scope ? `Inbox for ${scope}` : 'Inbox, every repo'}</h2>
         {mine.some(f => f.state === 'waiting') && (
           <div className="take">
             <p>To start what is waiting, run this on the Mac, from any directory. It takes every repo's inbox, lists each file's tickets and asks before it assigns any.</p>
             <Command text="sand new --inbox" where="Mac" />
           </div>
         )}
-        {mine.length === 0 ? <p className="muted">Nothing added to this repo yet. A CSV you add waits here until the Mac takes it.</p> : (
-          <div>
-            <ul>{mine.slice(0, 12).map(f => (
-              <li key={f.state + f.name}>
-                <span className="inbox-line">
-                  <span className={`state ${f.state}`}>{({ waiting: 'Waiting', taking: 'Being taken', done: 'Taken', rejected: 'Rejected' } as Record<string, string>)[f.state] ?? f.state}</span>
-                  <span className="mono">{f.name}</span>
-                </span>
-                <span className={f.error ? 'error' : 'muted'}>{f.error || meaning[f.state]}</span>
-                {f.tickets && f.tickets.length > 0 && (
-                  <ul className="held">{f.tickets.map(t => (
-                    <li key={t.key}><span className="key">{t.key}</span> {t.summary}
-                      {f.state === 'waiting' && <> <RemoveTicket owner={f.owner} repo={f.repo} file={f.name} ticket={t.key} /></>}</li>
-                  ))}</ul>
-                )}
-              </li>
-            ))}</ul>
-            {mine.length > 12 && <p className="muted">and {mine.length - 12} older</p>}
-          </div>
+        {mine.length === 0 ? <p className="muted">{scope ? 'Nothing added to this repo yet.' : 'Nothing added to any repo yet.'} A CSV you add waits here until the Mac takes it.</p> : (
+          groups.map(g => (
+            <div key={g.repo} className="inbox-group">
+              {!scope && <h3>{g.repo}</h3>}
+              <ul>{g.files.slice(0, 12).map(f => (
+                <li key={f.state + f.name}>
+                  <span className="inbox-line">
+                    <span className={`state ${f.state}`}>{({ waiting: 'Waiting', taking: 'Being taken', done: 'Taken', rejected: 'Rejected' } as Record<string, string>)[f.state] ?? f.state}</span>
+                    <span className="mono">{f.name}</span>
+                  </span>
+                  <span className={f.error ? 'error' : 'muted'}>{f.error || meaning[f.state]}</span>
+                  {f.tickets && f.tickets.length > 0 && (
+                    <ul className="held">{f.tickets.map(t => (
+                      <li key={t.key}><span className="key">{t.key}</span> {t.summary}
+                        {f.state === 'waiting' && <> <RemoveTicket owner={f.owner} repo={f.repo} file={f.name} ticket={t.key} /></>}</li>
+                    ))}</ul>
+                  )}
+                </li>
+              ))}</ul>
+              {g.files.length > 12 && <p className="muted">and {g.files.length - 12} older</p>}
+            </div>
+          ))
         )}
       </section>
     </div>

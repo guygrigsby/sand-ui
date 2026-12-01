@@ -330,3 +330,5 @@ tr.unpicked td:not(.pick) { opacity: 0.45; }
 .withdraw textarea { font: 14px system-ui, sans-serif; color: var(--sand); background: rgb(14 14 22 / 0.6); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; resize: vertical; }
 .withdraw textarea:focus { outline: 2px solid var(--brass-hi); outline-offset: 1px; }
 .withdraw p { margin: 0; font-size: 13px; }
+.drop.off { opacity: 0.5; cursor: not-allowed; }
+.inbox-group + .inbox-group { margin-top: 16px; padding-top: 14px; border-top: 1px solid rgb(194 168 112 / 0.14); }
