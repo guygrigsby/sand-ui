@@ -79,6 +79,7 @@ export default function Drawer({ assignment, run, log, onClose, docked }: {
               {assignment.audit.resumedRun && <><dt>Answered in</dt><dd className="mono">{assignment.audit.resumedRun === 'none' ? 'No session to resume' : assignment.audit.resumedRun}</dd></>}
             </dl>
             {assignment.audit.report && <pre className="prompt">{assignment.audit.report}</pre>}
+            <AuditInput key={assignment.audit.run} a={assignment} run={assignment.audit.run} />
           </details>
         )}
         {assignment?.help?.map(h => (
@@ -145,6 +146,23 @@ function Withdraw({ a, running }: { a: Assignment; running: boolean }) {
       </div>
     </form>
   )
+}
+
+// AuditInput shows the commits and diff the audit read, fetched only when asked: a diff can run
+// to megabytes, and the board refetches on every change.
+function AuditInput({ a, run }: { a: Assignment; run: string }) {
+  const [input, setInput] = useState<{ commits: string; diff: string } | null>(null)
+  const show = async () => {
+    const [commits, diff] = await Promise.all(['commits.txt', 'diff.patch'].map(f =>
+      fetch(`/api/runs/${a.owner}/${a.repo}/${run}/${f}`).then(r => r.ok ? r.text() : '').catch(() => '')))
+    setInput({ commits, diff })
+  }
+  if (!input) return <button type="button" className="quiet" onClick={show}>Show what the audit read</button>
+  if (!input.commits && !input.diff) return <p className="muted">Its run kept no diff. Audits started before sand kept one have none.</p>
+  return <>
+    {input.commits && <pre className="prompt">{input.commits}</pre>}
+    {input.diff && <pre className="prompt">{input.diff}</pre>}
+  </>
 }
 
 // Actions are the commands this state calls for, on whichever machine runs them.

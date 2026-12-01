@@ -241,3 +241,36 @@ func TestListenUnix(t *testing.T) {
 	}
 	res.Body.Close()
 }
+
+// An audit run's directory holds the diff and commits the auditor read. The page serves those two
+// as plain text and nothing else from the directory.
+func TestAuditInput(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "o", "r", "runs", "20261201-110000-bbbbbb")
+	writeFile(t, filepath.Join(dir, "diff.patch"), "<script>diff</script>\n")
+	writeFile(t, filepath.Join(dir, "commits.txt"), "abc Fix it\n")
+	writeFile(t, filepath.Join(dir, "end.md"), "---\noutcome: finished\n---\n")
+	srv := httptest.NewServer(routes(root, &Changes{subs: map[chan struct{}]struct{}{}}, os.DirFS(t.TempDir())))
+	defer srv.Close()
+	get := func(file string) (int, string, http.Header) {
+		res, err := http.Get(srv.URL + "/api/runs/o/r/20261201-110000-bbbbbb/" + file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		b, _ := io.ReadAll(res.Body)
+		return res.StatusCode, string(b), res.Header
+	}
+	if c, b, h := get("diff.patch"); c != 200 || b != "<script>diff</script>\n" || h.Get("Content-Type") != "text/plain; charset=utf-8" || h.Get("X-Content-Type-Options") != "nosniff" {
+		t.Errorf("diff = %d %q %v", c, b, h)
+	}
+	if c, b, _ := get("commits.txt"); c != 200 || b != "abc Fix it\n" {
+		t.Errorf("commits = %d %q", c, b)
+	}
+	if c, _, _ := get("end.md"); c != 404 {
+		t.Errorf("end.md = %d, want 404", c)
+	}
+	if c, _, _ := get("missing.patch"); c != 404 {
+		t.Errorf("missing = %d, want 404", c)
+	}
+}

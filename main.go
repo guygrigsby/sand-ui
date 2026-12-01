@@ -221,6 +221,29 @@ func routes(root string, changes *Changes, web fs.FS) *http.ServeMux {
 		}
 		writeJSON(w, lines)
 	})
+	// An audit run's directory also holds the diff and commits sand's dispatcher gave the auditor.
+	// They are the audited agent's work, so they go out as plain text the browser will not sniff.
+	mux.HandleFunc("GET /api/runs/{owner}/{repo}/{id}/{file}", func(w http.ResponseWriter, r *http.Request) {
+		owner, repo, id, file := r.PathValue("owner"), r.PathValue("repo"), r.PathValue("id"), r.PathValue("file")
+		if !segment.MatchString(owner) || !segment.MatchString(repo) || !segment.MatchString(id) || (file != "diff.patch" && file != "commits.txt") {
+			http.NotFound(w, r)
+			return
+		}
+		rt, err := os.OpenRoot(root)
+		if err != nil {
+			http.Error(w, "cannot read runs", http.StatusInternalServerError)
+			return
+		}
+		defer rt.Close()
+		b, ok := readTail(rt, path.Join(owner, repo, "runs", id, file), logLimit)
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Write(b)
+	})
 	mux.HandleFunc("GET /api/events", func(w http.ResponseWriter, r *http.Request) {
 		flusher, ok := w.(http.Flusher)
 		if !ok {
