@@ -285,9 +285,9 @@ function Actions({ assignment, run }: { assignment?: Assignment; run?: Run }) {
     items.push({ text: 'sand up', where: 'Mac', why: 'Signs, pushes and opens the draft PR.' })
   if (run?.state === 'running')
     items.push({ text: `systemctl --user stop ${run.unit}`, where: 'box', why: 'Stops this run. Its log stays.' })
-  if (assignment?.merge)
+  if (assignment?.merge && run?.state !== 'running')
     return <p className="actions"><a href={https(assignment.merge.pr)} target="_blank" rel="noreferrer">Open the merged PR on GitHub</a></p>
-  if (assignment?.publication)
+  if (assignment?.publication && run?.state !== 'running')
     return <p className="actions"><a href={https(assignment.publication.url)} target="_blank" rel="noreferrer">Open PR #{assignment.publication.pr} on GitHub</a></p>
   if (items.length === 0) return null
   return (

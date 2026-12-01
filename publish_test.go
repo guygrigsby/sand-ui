@@ -25,6 +25,8 @@ func TestRequestPublish(t *testing.T) {
 		{"merged", map[string]string{"pr-description.md": "d", "merged.md": "---\npr: x\n---\n"}, http.StatusConflict},
 		{"asked while the Mac's dialog may still be up", map[string]string{"pr-description.md": "d",
 			"publish-request.md": "---\nrequested_at: " + time.Now().Add(-15*time.Minute).UTC().Format(time.RFC3339) + "\n---\n"}, http.StatusConflict},
+		{"asked in the future", map[string]string{"pr-description.md": "d",
+			"publish-request.md": "---\nrequested_at: 2038-01-01T00:00:00Z\n---\n"}, 0},
 		{"asked a minute ago", map[string]string{"pr-description.md": "d",
 			"publish-request.md": "---\nrequested_at: " + time.Now().Add(-time.Minute).UTC().Format(time.RFC3339) + "\n---\n"}, http.StatusConflict},
 		{"asked, then answered", map[string]string{"pr-description.md": "d",
@@ -75,5 +77,21 @@ func TestPublishRecord(t *testing.T) {
 	}
 	if got.PublishRequest == nil || got.PublishRequest.Pending {
 		t.Errorf("request %+v: answered, so not pending", got.PublishRequest)
+	}
+}
+
+// The request is recorded before its event is spooled, so a record that cannot be written sends
+// the Mac nothing.
+func TestRequestPublishRecordsFirst(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "o", "r", "tickets", "PLAT-1")
+	writeFile(t, filepath.Join(dir, "ticket.md"), "---\nkey: PLAT-1\nagent: baal\n---\n")
+	writeFile(t, filepath.Join(dir, "pr-description.md"), "d")
+	writeFile(t, filepath.Join(dir, "publish-request.md.tmp"), "planted")
+	if err := RequestPublish(root, "o", "r", "PLAT-1"); err == nil {
+		t.Fatal("asked with the record blocked")
+	}
+	if events, _ := filepath.Glob(filepath.Join(root, "events", "*.json")); len(events) != 0 {
+		t.Errorf("spooled %v with no record", events)
 	}
 }

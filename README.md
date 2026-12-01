@@ -48,7 +48,8 @@ Behind serve it listens on `/run/user/<uid>/sand-ui.sock`, mode 0600, rather tha
 anything on the box can send a request to loopback with whatever `Tailscale-User-Login` it likes,
 and only this user and tailscaled can open the socket. The agents run as this user, so the
 login check keeps out the rest of the tailnet, not them. They can write every file the page reads
-or writes anyway. With no tailnet it is `127.0.0.1:7345`.
+or writes anyway. So the page shows what the files say: a forged publish.md or merged.md reads as the Mac's
+answer, and a forged retry.md reads as a retry. Nothing opens a PR without the Mac's dialog. With no tailnet it is `127.0.0.1:7345`.
 A log holds whatever the agent read. `-addr` moves it,
 and answers only to `localhost` and IP addresses unless `-host` names more (the box's tailnet
 name, say), so a rebound DNS name cannot reach it on any address.

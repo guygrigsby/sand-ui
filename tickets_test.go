@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"io"
 	"maps"
 	"net/http"
@@ -533,7 +534,7 @@ func TestAssignmentMerged(t *testing.T) {
 	writeFile(t, filepath.Join(dir, "merged.md"), "---\npr: https://github.com/o/r/pull/7\nhead: abc\nmerged_at: 2026-12-01T18:00:00Z\n---\n")
 	writeFile(t, filepath.Join(root, "o", "r", "help", "h1", "request.md"), "---\nfrom: baal\nto: operator\nticket: PLAT-1\n---\n\nq\n")
 	writeFile(t, filepath.Join(root, "o", "r", "help", "h1", "asked.md"), "---\nevent: question.asked\n---\n")
-	got := Assignments(root, []Run{{ID: "1", Owner: "o", Repo: "r", Ticket: "PLAT-1", Kind: "work", State: "running"}})
+	got := Assignments(root, []Run{{ID: "1", Owner: "o", Repo: "r", Ticket: "PLAT-1", Kind: "work", State: "finished"}})
 	if got[0].State != "merged" {
 		t.Errorf("state %q, want merged", got[0].State)
 	}
@@ -545,5 +546,36 @@ func TestAssignmentMerged(t *testing.T) {
 	}
 	if !got[0].Help[0].Notified {
 		t.Error("asked.md not read")
+	}
+}
+
+// A running agent stays running on the page whatever its ticket's files say: merged.md and
+// withdrawn.md are the agent's to write, and calling a working agent finished would hide it and
+// its stop command from the operator.
+func TestRunningOutranksFinalFiles(t *testing.T) {
+	for _, name := range []string{"merged.md", "withdrawn.md"} {
+		root := t.TempDir()
+		dir := filepath.Join(root, "o", "r", "tickets", "PLAT-1")
+		writeFile(t, filepath.Join(dir, "ticket.md"), "---\nkey: PLAT-1\nagent: baal\n---\n")
+		writeFile(t, filepath.Join(dir, name), "---\npr: https://github.com/o/r/pull/1\nreason: x\n---\n")
+		got := Assignments(root, []Run{{ID: "1", Owner: "o", Repo: "r", Ticket: "PLAT-1", Kind: "work", State: "running"}})
+		if got[0].State != "running" {
+			t.Errorf("%s with a running run: state %q, want running", name, got[0].State)
+		}
+	}
+}
+
+// An agent can write any number of retried-* files, and the board reads them on every fetch, so
+// only the newest are read.
+func TestRetriesCapped(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "o", "r", "tickets", "PLAT-1")
+	writeFile(t, filepath.Join(dir, "ticket.md"), "---\nkey: PLAT-1\nagent: baal\n---\n")
+	for i := range maxRetries + 10 {
+		writeFile(t, filepath.Join(dir, fmt.Sprintf("retried-20261201-%06d.md", i)), "---\noutcome: x\nretried_at: y\n---\n")
+	}
+	got := Assignments(root, nil)[0]
+	if len(got.Retries) != maxRetries {
+		t.Errorf("read %d retries, want %d", len(got.Retries), maxRetries)
 	}
 }

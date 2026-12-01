@@ -46,6 +46,7 @@ func readRetries(rt *os.Root, dir string) (*RetryRequest, []Retry) {
 		}
 	}
 	sort.Sort(sort.Reverse(sort.StringSlice(names))) // retried-<yyyymmdd-hhmmss>.md sorts by time
+	names = names[:min(len(names), maxRetries)]      // an agent can make any number
 	var done []Retry
 	for _, n := range names {
 		if f, ok := readTail(rt, path.Join(dir, n), recordLimit); ok {
@@ -108,3 +109,6 @@ func RequestRetry(root, owner, repo, key string, runs []Run) error {
 	}
 	return nil
 }
+
+// maxRetries is how many retried-* records a directory shows, newest first.
+const maxRetries = 20

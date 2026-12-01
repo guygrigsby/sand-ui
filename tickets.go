@@ -382,12 +382,8 @@ func assignmentState(a *Assignment, runs []Run) string {
 			break
 		}
 	}
-	switch {
-	case a.Merge != nil:
-		return "merged"
-	case a.Withdrawal != nil:
-		return "withdrawn"
-	}
+	// Running first: merged.md and withdrawn.md are the agent's to write, and a working agent shown
+	// as finished would be hidden, with its stop command, from the operator.
 	if own != nil && own.State == stateRunning {
 		for _, c := range a.Checks {
 			if own.ID == c.ResumedRun {
@@ -395,6 +391,12 @@ func assignmentState(a *Assignment, runs []Run) string {
 			}
 		}
 		return stateRunning
+	}
+	switch {
+	case a.Merge != nil:
+		return "merged"
+	case a.Withdrawal != nil:
+		return "withdrawn"
 	}
 	if a.RetryRequest != nil {
 		return "retrying"

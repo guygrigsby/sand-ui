@@ -57,7 +57,8 @@ func readPublish(rt *os.Root, dir string) (*PublishRequest, *PublishRecord) {
 			at, aerr := time.Parse(time.RFC3339, rec.At)
 			answered = aerr == nil && !at.Before(asked)
 		}
-		req.Pending = err == nil && !answered && time.Since(asked) < publishWait
+		// A time in the future is no request: the file is the agent's to write, and it would wait forever.
+		req.Pending = err == nil && !asked.After(time.Now()) && !answered && time.Since(asked) < publishWait
 	}
 	return req, rec
 }
@@ -91,8 +92,14 @@ func RequestPublish(root, owner, repo, key string) error {
 	if req, _ := readPublish(rt, dir); req != nil && req.Pending {
 		return Refusal{http.StatusConflict, "already asked; answer the dialog on the Mac"}
 	}
-	if err := WriteEvent(root, Event{Type: "publish.requested", Repo: owner + "/" + repo, Ticket: key}); err != nil {
+	// Recorded before the event goes, so the Mac never hears of a request the page cannot show.
+	record := path.Join(dir, "publish-request.md")
+	if err := replace(rt, record, []byte("---\nrequested_at: "+time.Now().UTC().Format(time.RFC3339)+"\n---\n")); err != nil {
 		return err
 	}
-	return replace(rt, path.Join(dir, "publish-request.md"), []byte("---\nrequested_at: "+time.Now().UTC().Format(time.RFC3339)+"\n---\n"))
+	if err := WriteEvent(root, Event{Type: "publish.requested", Repo: owner + "/" + repo, Ticket: key}); err != nil {
+		rt.Remove(record)
+		return err
+	}
+	return nil
 }
