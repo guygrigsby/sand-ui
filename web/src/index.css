@@ -130,7 +130,6 @@ kbd { font: 11px ui-monospace, monospace; color: var(--sand); padding: 1px 6px; 
 .tickets { display: grid; gap: 22px; grid-template-columns: minmax(0, 3fr) minmax(280px, 2fr); align-items: start; }
 .with-inspector .tickets { grid-template-columns: minmax(0, 1fr); }
 .tickets h2 { margin: 0; font-size: 17px; }
-.tickets h2::after { display: none; }
 
 .lamp.selected, tbody tr.selected { box-shadow: 0 0 0 2px var(--brass-hi); }
 tbody tr.selected { background: rgb(226 204 150 / 0.1); }
@@ -141,8 +140,6 @@ tbody tr.selected { background: rgb(226 204 150 / 0.1); }
 
 h2 { font: 600 18px var(--kufi); margin: 0 0 12px; display: flex; align-items: baseline; gap: 14px; color: var(--brass-hi); letter-spacing: 0.03em; }
 h2 .ar { margin-left: 2px; font-weight: 400; font-size: 18px; color: var(--sand-dim); }
-h2::after { content: ''; flex: 1; height: 12px; align-self: center; opacity: 0.3;
-  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='12' viewBox='0 0 24 12'%3E%3Cg fill='none' stroke='%23d4a645'%3E%3Crect x='8' y='2' width='8' height='8'/%3E%3Crect x='8' y='2' width='8' height='8' transform='rotate(45 12 6)'/%3E%3Cpath d='M0 6h5.5M18.5 6H24'/%3E%3C/g%3E%3C/svg%3E") repeat-x center; }
 h3 { font: 400 13px var(--kufi); letter-spacing: 0.1em; color: var(--brass); margin: 0 0 8px; }
 .section-head { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin: 40px 0 14px; }
 .section-head h2 { flex: 1; margin: 0; }
@@ -151,7 +148,6 @@ h3 { font: 400 13px var(--kufi); letter-spacing: 0.1em; color: var(--brass); mar
 .needs { border: 1px solid rgb(200 120 106 / 0.35); border-radius: var(--radius); padding: 4px 20px 14px;
   background: linear-gradient(90deg, rgb(200 120 106 / 0.08), rgb(26 25 38 / 0.85) 60%); }
 .needs h2 { margin: 12px 0 8px; color: var(--carnelian); font-size: 16px; }
-.needs h2::after { display: none; }
 .needs ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .needs li { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
 .needs strong { color: var(--sand); font-weight: 600; }
@@ -264,7 +260,6 @@ tbody tr.static:hover { background: none; }
 .drawer-head { display: flex; gap: 16px; align-items: flex-start; }
 .drawer-head > div { flex: 1; }
 .drawer h2 { margin: 0 0 6px; font-size: 28px; }
-.drawer h2::after { display: none; }
 .drawer-sub { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: baseline; }
 .close { font-size: 16px; line-height: 1; padding: 8px 11px; }
 .times { margin: 0; color: var(--sand-dim); font-size: 14px; }
