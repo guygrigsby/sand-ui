@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { act } from './api'
 
 export function Arabic({ children }: { children: string }) {
   return <span className="ar" lang="ar" dir="rtl" aria-hidden="true">{children}</span>
@@ -60,6 +61,25 @@ export function Command({ text, where }: { text: string; where?: string }) {
       {where && <span className="where">{where}</span>}
       <code>{text}</code>
       <button type="button" className="quiet" onClick={copy} aria-label={`Copy ${text}`}>{copied ? 'Copied' : 'Copy'}</button>
+    </span>
+  )
+}
+
+// RemoveTicket takes one ticket out of a waiting inbox file, after asking once.
+export function RemoveTicket({ owner, repo, file, ticket }: { owner: string; repo: string; file: string; ticket: string }) {
+  const [asking, setAsking] = useState(false)
+  const [error, setError] = useState('')
+  const remove = async () => {
+    const why = await act(`/api/inbox/${owner}/${repo}/${encodeURIComponent(file)}/remove?key=${encodeURIComponent(ticket)}`)
+    if (why) setError(why); else setAsking(false)
+  }
+  if (error) return <span className="error"> {error}</span>
+  if (!asking) return <button type="button" className="quiet small" onClick={() => setAsking(true)} aria-label={`Remove ${ticket} from the inbox`}>Remove</button>
+  return (
+    <span className="confirm">
+      Remove {ticket}?
+      <button type="button" className="quiet small danger" onClick={remove}>Remove</button>
+      <button type="button" className="quiet small" onClick={() => setAsking(false)}>Keep</button>
     </span>
   )
 }

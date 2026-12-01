@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { InboxFile, Ticket } from './types'
-import { Command } from './ui'
+import { Command, RemoveTicket } from './ui'
 
 const meaning: Record<string, string> = {
   waiting: 'Waiting for the Mac.',
@@ -128,7 +128,10 @@ export default function Upload({ repos, inbox, repo: scope }: { repos: string[];
                 </span>
                 <span className={f.error ? 'error' : 'muted'}>{f.error || meaning[f.state]}</span>
                 {f.tickets && f.tickets.length > 0 && (
-                  <ul className="held">{f.tickets.map(t => <li key={t.key}><span className="key">{t.key}</span> {t.summary}</li>)}</ul>
+                  <ul className="held">{f.tickets.map(t => (
+                    <li key={t.key}><span className="key">{t.key}</span> {t.summary}
+                      {f.state === 'waiting' && <> <RemoveTicket owner={f.owner} repo={f.repo} file={f.name} ticket={t.key} /></>}</li>
+                  ))}</ul>
                 )}
               </li>
             ))}</ul>

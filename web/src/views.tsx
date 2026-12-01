@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { agentId, type View } from './place'
 import { age, assignmentStatus, cap, isQuiet, type Need } from './status'
 import { runKey, type Assignment, type Board, type Run } from './types'
-import { Command } from './ui'
+import { Command, RemoveTicket } from './ui'
 
 const live = (state: string) => state === 'running'
 const lost = (state: string) => state === 'failed' || state === 'lost'
@@ -141,7 +141,7 @@ export function AgentsView({ board, loaded, query, filter, onFilter, selected, l
 // Inbound is every ticket in a waiting inbox CSV: added on this page, not yet assigned to an
 // agent, and so in no other list until the Mac takes it.
 function Inbound({ inbox, query }: { inbox: Board['inbox']; query: string }) {
-  const waiting = inbox.filter(f => f.state === 'waiting').flatMap(f => (f.tickets ?? []).map(t => ({ ...t, repo: `${f.owner}/${f.repo}`, file: f.name })))
+  const waiting = inbox.filter(f => f.state === 'waiting').flatMap(f => (f.tickets ?? []).map(t => ({ ...t, owner: f.owner, name: f.repo, repo: `${f.owner}/${f.repo}`, file: f.name })))
   const shown = waiting.filter(t => matches(query, t.key, t.summary, t.repo))
   if (shown.length === 0) return null
   const repos = [...new Set(shown.map(t => t.repo))]
@@ -152,7 +152,8 @@ function Inbound({ inbox, query }: { inbox: Board['inbox']; query: string }) {
       </div>
       <p className="muted">Added here, not yet given to an agent. In {repos.length === 1 ? `your checkout of ${repos[0]}` : 'each repo\'s checkout'} on the Mac run <Command text="sand new --inbox" /> to assign them.</p>
       <ul className="held">{shown.map(t => (
-        <li key={`${t.repo}/${t.key}/${t.file}`}><span className="key">{t.key}</span> {t.summary} <span className="muted">· {t.repo}</span></li>
+        <li key={`${t.repo}/${t.key}/${t.file}`}><span className="key">{t.key}</span> {t.summary} <span className="muted">· {t.repo}</span>
+          {' '}<RemoveTicket owner={t.owner} repo={t.name} file={t.file} ticket={t.key} /></li>
       ))}</ul>
     </section>
   )

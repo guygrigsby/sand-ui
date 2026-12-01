@@ -7,7 +7,11 @@ with its log as it grows. It reads the files sand already writes under
 sand's tickets spec does. A run with no `end.md` is running while its systemd unit is up and lost
 when the unit is gone.
 
-It writes one thing. A Jira CSV dropped on the Tickets page is checked against the same rules
+It writes three things, and stops one. Withdrawing an agent from its inspector stops its run if one
+is going, `systemctl --user stop` of a unit named the way sand names its own and no other, then
+writes `tickets/<KEY>/withdrawn.md` with your reason; the worktree and branch stay. A ticket still
+waiting in the inbox can be removed from its CSV, the other rows kept byte for byte. And it adds CSVs
+to the inbox: A Jira CSV dropped on the Tickets page is checked against the same rules
 `sand new` applies and shown ticket by ticket, each with a checkbox. Adding it writes
 `<owner>/<repo>/inbox/<UTC time>-<name>.csv` on the box: the header and the picked rows, each byte
 for byte as uploaded, or the whole file when every ticket is picked. Nothing is sent anywhere. The box cannot reach the Mac, so the Mac takes the inbox: in that repo's

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { age, assignmentStatus, cap, isQuiet } from './status'
 import type { Assignment, LogLine, Run } from './types'
+import { act } from './api'
 import { Command } from './ui'
 
 // Drawer shows one agent or one run: its log first, then what to do, then the record behind it.
@@ -78,8 +79,43 @@ export default function Drawer({ assignment, run, log, onClose, docked }: {
             <pre className="prompt">{run.prompt}</pre>
           </details>
         )}
+        {assignment && assignment.state !== 'withdrawn' && <Withdraw a={assignment} running={run?.state === 'running'} />}
       </aside>
     </div>
+  )
+}
+
+// Withdraw ends the assignment from the page: its run stops if one is going, and the reason is
+// recorded. Its worktree and branch stay, so nothing it did is lost.
+function Withdraw({ a, running }: { a: Assignment; running: boolean }) {
+  const [open, setOpen] = useState(false)
+  const [reason, setReason] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setBusy(true); setError('')
+    const why = await act(`/api/withdraw/${a.owner}/${a.repo}/${a.key}`, reason)
+    setBusy(false)
+    if (why) setError(why); else setOpen(false)
+  }
+  if (!open) return (
+    <div className="withdraw">
+      <button type="button" className="quiet danger" onClick={() => setOpen(true)}>Withdraw {cap(a.agent)}…</button>
+    </div>
+  )
+  return (
+    <form className="withdraw open" onSubmit={submit}>
+      <label htmlFor="reason">Why withdraw {cap(a.agent)} from {a.key}?</label>
+      <textarea id="reason" rows={3} value={reason} onChange={e => setReason(e.target.value)} autoFocus required
+        placeholder="Needs a design call before anyone codes it" />
+      <p className="muted">{running ? 'Stops its run now. ' : ''}Its worktree and branch stay as they are, and the ticket can be assigned again later.</p>
+      {error && <p className="error" role="alert">{error}</p>}
+      <div className="row end">
+        <button type="button" className="quiet" onClick={() => setOpen(false)}>Cancel</button>
+        <button type="submit" className="primary danger" disabled={busy || !reason.trim()}>{busy ? 'Withdrawing…' : `Withdraw ${cap(a.agent)}`}</button>
+      </div>
+    </form>
   )
 }
 

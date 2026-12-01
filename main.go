@@ -122,7 +122,7 @@ func allowedLogins(next http.Handler, logins ...string) http.Handler {
 func routes(root string, changes *Changes, web fs.FS) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/board", func(w http.ResponseWriter, r *http.Request) {
-		runs := Runs(root, Units())
+		runs := Runs(root, units())
 		writeJSON(w, map[string]any{
 			"runs": runs, "assignments": Assignments(root, runs), "inbox": Inbox(root), "repos": Repos(root),
 		})
@@ -161,6 +161,27 @@ func routes(root string, changes *Changes, web fs.FS) *http.ServeMux {
 			res["file"] = name
 		}
 		writeJSON(w, res)
+	})
+	mux.HandleFunc("POST /api/withdraw/{owner}/{repo}/{key}", func(w http.ResponseWriter, r *http.Request) {
+		owner, repo := r.PathValue("owner"), r.PathValue("repo")
+		if !segment.MatchString(owner) || !segment.MatchString(repo) {
+			http.Error(w, "bad repo", http.StatusBadRequest)
+			return
+		}
+		reason, err := io.ReadAll(http.MaxBytesReader(w, r.Body, recordLimit))
+		if err != nil {
+			http.Error(w, "the reason is too long", http.StatusRequestEntityTooLarge)
+			return
+		}
+		answer(w, Withdraw(root, owner, repo, r.PathValue("key"), string(reason)))
+	})
+	mux.HandleFunc("POST /api/inbox/{owner}/{repo}/{file}/remove", func(w http.ResponseWriter, r *http.Request) {
+		owner, repo := r.PathValue("owner"), r.PathValue("repo")
+		if !segment.MatchString(owner) || !segment.MatchString(repo) {
+			http.Error(w, "bad repo", http.StatusBadRequest)
+			return
+		}
+		answer(w, RemoveFromInbox(root, owner, repo, r.PathValue("file"), r.URL.Query().Get("key")))
 	})
 	mux.HandleFunc("GET /api/runs/{owner}/{repo}/{id}/log", func(w http.ResponseWriter, r *http.Request) {
 		owner, repo, id := r.PathValue("owner"), r.PathValue("repo"), r.PathValue("id")
@@ -217,6 +238,21 @@ func list(flag string) []string {
 		}
 	}
 	return out
+}
+
+// answer replies to an action: ok, the refusal's own status and words, or a failure logged here
+// and reported without the paths in it.
+func answer(w http.ResponseWriter, err error) {
+	var no Refusal
+	switch {
+	case err == nil:
+		writeJSON(w, map[string]bool{"ok": true})
+	case errors.As(err, &no):
+		http.Error(w, no.Why, no.Code)
+	default:
+		log.Printf("action: %v", err)
+		http.Error(w, "it did not work; the server log says why", http.StatusInternalServerError)
+	}
 }
 
 func writeJSON(w http.ResponseWriter, v any) {

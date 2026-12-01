@@ -317,3 +317,15 @@ tr.unpicked td:not(.pick) { opacity: 0.45; }
 .inbound h2 { color: var(--sky-blue); font-size: 16px; }
 .inbound h2 .n { font: 12px system-ui, sans-serif; color: var(--sand-dim); }
 .inbound p { margin: 0; font-size: 14px; }
+
+/* Taking things back: quiet until asked, then plainly destructive. */
+.small { padding: 2px 9px; font-size: 12px; }
+.quiet.danger { color: var(--carnelian); }
+.quiet.danger:hover { border-color: var(--carnelian); }
+.primary.danger { color: #fff3ee; background: #9c574b; border-color: var(--carnelian); }
+.confirm { display: inline-flex; gap: 6px; align-items: center; font-size: 12px; color: var(--sand); }
+.withdraw { border-top: 1px solid var(--line); padding-top: 14px; }
+.withdraw.open { display: grid; gap: 8px; }
+.withdraw textarea { font: 14px system-ui, sans-serif; color: var(--sand); background: rgb(14 14 22 / 0.6); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; resize: vertical; }
+.withdraw textarea:focus { outline: 2px solid var(--brass-hi); outline-offset: 1px; }
+.withdraw p { margin: 0; font-size: 13px; }
