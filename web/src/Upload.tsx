@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { InboxFile, Ticket } from './types'
+import Task from './Task'
 import { Command, RemoveTicket } from './ui'
 
 const meaning: Record<string, string> = {
@@ -21,6 +22,7 @@ export default function Upload({ repos, inbox, repo: scope }: { repos: string[];
   const [sent, setSent] = useState('')
   const [busy, setBusy] = useState(false)
   const [over, setOver] = useState(false)
+  const [tasking, setTasking] = useState(false)
   // The upload goes to the repo picked here, else the one the sidebar is on. With every repo in
   // view nothing is picked for the operator: a CSV landing in a repo they never chose is worse
   // than one more click.
@@ -64,7 +66,11 @@ export default function Upload({ repos, inbox, repo: scope }: { repos: string[];
   return (
     <div className="tickets">
       <section className="upload" aria-labelledby="send">
-        <h2 id="send">Add tickets to the inbox</h2>
+        <div className="panel-head">
+          <h2 id="send">Add tickets to the inbox</h2>
+          {repos.length > 0 && <button type="button" className="quiet" onClick={() => setTasking(true)}>One-off task…</button>}
+        </div>
+        {tasking && <Task repos={repos} scope={scope} onClose={added => { setTasking(false); if (added) { setSent(added); setError('') } }} />}
         {repos.length === 0 ? <p className="muted">No repos yet. A repo appears here once sand has worked in it on this box.</p> : (
           <>
             <div className="row">

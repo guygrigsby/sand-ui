@@ -21,6 +21,13 @@ takes every repo's inbox at once, lists each waiting CSV's tickets, asks, assign
 confirm, and moves the file to `inbox/done/`, or to `inbox/rejected/` with an `.error` beside it
 when you decline it or it does not parse. The page shows which.
 
+The Tickets page's One-off task button takes requirements typed on the page instead of a CSV: the
+first line is the summary, all of it the description. A Jira key like `APER-123` is kept; with
+none, or anything else, the task gets the next number from a counter in `~/.sand/task-number`,
+from 10000 up and above every number already in use. It lands in the inbox as
+`<UTC time>-task-<key>.csv`, a CSV like any other, so `sand new --inbox` asks about it the same
+way.
+
     make install        # builds, installs, starts a systemd --user unit with linger,
                         # and puts it on the tailnet with tailscale serve
     make redeploy       # the same, then restarts the unit onto the new binary

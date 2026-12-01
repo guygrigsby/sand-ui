@@ -49,9 +49,13 @@ type Withdrawal struct {
 	WithdrawnAt string `json:"withdrawnAt" yaml:"withdrawn_at"`
 }
 
-// ticketKey is a Jira key, the same pattern sand's ParseTicket holds a key to. A directory under
-// tickets/ not named like one is not an assignment, whatever is in it.
-var ticketKey = regexp.MustCompile(`\A[A-Z][A-Z0-9]+-[0-9]+\z`)
+// A ticket's key is a Jira key, or the number of a one-off task the page made up for work with no
+// Jira issue. A directory under tickets/ not named like either is not an assignment.
+var (
+	jiraKey   = regexp.MustCompile(`\A[A-Z][A-Z0-9]+-[0-9]+\z`)
+	taskKey   = regexp.MustCompile(`\A[0-9]+\z`)
+	ticketKey = regexp.MustCompile(`\A(?:[A-Z][A-Z0-9]+-[0-9]+|[0-9]+)\z`)
+)
 
 // Assignments reads every assignment under root, newest first, its state derived from runs.
 func Assignments(root string, runs []Run) []Assignment {

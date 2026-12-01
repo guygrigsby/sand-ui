@@ -135,7 +135,7 @@ func parseRows(b []byte) (int64, []row, error) {
 			Description: strings.TrimSpace(field(rec, "description")),
 		}
 		if !ticketKey.MatchString(t.Key) {
-			return 0, nil, fmt.Errorf("CSV row %d: %q is not a Jira key like PLAT-123", n, t.Key)
+			return 0, nil, fmt.Errorf("CSV row %d: %q is not a Jira key like PLAT-123 or a task number", n, t.Key)
 		}
 		if t.Summary == "" || strings.ContainsAny(t.Summary, "\r\n") {
 			return 0, nil, fmt.Errorf("CSV row %d: %s needs a one-line summary", n, t.Key)

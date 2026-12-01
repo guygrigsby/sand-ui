@@ -162,6 +162,24 @@ func routes(root string, changes *Changes, web fs.FS) *http.ServeMux {
 		}
 		writeJSON(w, res)
 	})
+	mux.HandleFunc("POST /api/task/{owner}/{repo}", func(w http.ResponseWriter, r *http.Request) {
+		owner, repo := r.PathValue("owner"), r.PathValue("repo")
+		if !segment.MatchString(owner) || !segment.MatchString(repo) {
+			http.Error(w, "bad repo", http.StatusBadRequest)
+			return
+		}
+		var task struct{ Requirements, Key string }
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2*requirements)).Decode(&task); err != nil {
+			http.Error(w, "send the task as JSON: requirements, and key if it has one", http.StatusBadRequest)
+			return
+		}
+		key, file, err := AddTask(root, owner, repo, task.Requirements, task.Key)
+		if err != nil {
+			answer(w, err)
+			return
+		}
+		writeJSON(w, map[string]string{"key": key, "file": file})
+	})
 	mux.HandleFunc("POST /api/withdraw/{owner}/{repo}/{key}", func(w http.ResponseWriter, r *http.Request) {
 		owner, repo := r.PathValue("owner"), r.PathValue("repo")
 		if !segment.MatchString(owner) || !segment.MatchString(repo) {
