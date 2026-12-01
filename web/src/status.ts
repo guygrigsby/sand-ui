@@ -13,14 +13,24 @@ export function assignmentStatus(a: Assignment, run?: Run): Status {
     case 'stuck': return { label: 'Stuck', detail: dispatchError(a)?.error.split('\n')[0] ?? '', tone: 'failed' }
     case 'asking-help': return askingHelp(a, run)
     case 'auditing': return { label: 'Being audited', detail: run?.activity || 'The audit is reading the branch.', tone: 'running' }
-    case 'answering-audit': return { label: 'Answering its audit', detail: run?.activity || 'Resumed with the audit\'s findings.', tone: 'running' }
-    case 'audit-failed': return { label: 'Audit failed', detail: 'The audit never produced a report. Its record says why.', tone: 'failed' }
-    case 'audit-forged': return { label: 'Audit not on record', detail: 'Its audit files name no audit the box\'s dispatcher ran.', tone: 'failed' }
+    case 'peer-reviewing': return { label: 'Being peer reviewed', detail: run?.activity || 'The peer reviewer is reading the branch.', tone: 'running' }
+    case 'answering-audit': case 'answering-peer-review': {
+      const l = checkLabel(a.state.replace(/^answering-/, ''))
+      return { label: `Answering its ${l}`, detail: run?.activity || `Resumed with the ${l}'s findings.`, tone: 'running' }
+    }
+    case 'audit-failed': case 'peer-review-failed': {
+      const l = checkLabel(a.state.replace(/-failed$/, ''))
+      return { label: `${cap(l)} failed`, detail: `The ${l} never produced a report. Its record says why.`, tone: 'failed' }
+    }
+    case 'audit-forged': case 'peer-review-forged': {
+      const l = checkLabel(a.state.replace(/-forged$/, ''))
+      return { label: `${cap(l)} not on record`, detail: `Its ${l} files name no ${l} the box's dispatcher ran.`, tone: 'failed' }
+    }
     case 'withdrawn': return { label: 'Withdrawn', detail: a.withdrawal?.reason ?? '', tone: 'withdrawn' }
     case 'idle':
       if (a.publication) return { label: `PR #${a.publication.pr} open`, detail: a.prTitle ?? '', tone: 'finished' }
       if (isReady(a)) return { label: 'Ready to publish', detail: a.prTitle ?? '', tone: 'ready' }
-      if (a.prTitle) return { label: 'Waiting for its audit', detail: 'Its audit has not started.', tone: 'stopped' }
+      if (a.prTitle) return { label: `Waiting for its ${checkLabel(missingCheck(a) ?? '')}`, detail: `Its ${checkLabel(missingCheck(a) ?? '')} has not started.`, tone: 'stopped' }
       return { label: 'Stopped short', detail: 'Finished without a PR description. The log says why.', tone: 'stopped' }
   }
   return { label: a.state, detail: '', tone: 'unknown' }
@@ -46,8 +56,16 @@ export const dispatchError = (a: Assignment) => a.dispatchError ?? a.help?.find(
 export const question = (a: Assignment) => a.state === 'asking-help' ? a.help?.find(h => h.to === 'operator' && !h.outcome && !h.resumedRun) : undefined
 
 // isReady reports whether sand up would open the assignment's PR: its agent is done, and its
-// audit's findings went back to the agent and that run has ended.
-export const isReady = (a: Assignment) => a.state === 'idle' && !!a.prTitle && !a.publication && a.audit?.outcome === 'done'
+// branch checks' findings each went back to the agent, and those runs finished.
+export const isReady = (a: Assignment) => a.state === 'idle' && !!a.prTitle && !a.publication && !missingCheck(a)
+
+// checkLabels names sand's branch checks, in the order its dispatcher runs them.
+const checkLabels: Record<string, string> = { audit: 'audit', 'peer-review': 'peer review' }
+export const checkLabel = (name: string) => checkLabels[name] ?? name
+
+// missingCheck is the first branch check the assignment has no report from.
+export const missingCheck = (a: Assignment) =>
+  Object.keys(checkLabels).find(n => !a.checks?.some(c => c.name === n && c.outcome === 'done'))
 
 // Need is one thing on the page that waits on the operator, and what to do about it.
 export type Need = { id: string; title: string; action: string; open?: string; command?: string }
@@ -64,12 +82,16 @@ export function needs(b: Board): Need[] {
     if (q) out.push({ id: `q-${a.key}-${q.id}`, title: `${who} asks you`, action: q.question.split('\n')[0], open })
     if (a.state === 'stuck')
       out.push({ id: `d-${a.key}`, title: `${who} is stuck`, action: 'The box\'s dispatcher cannot take its next step. Fix what it says, then run it again from the Mac:', command: 'sand dispatch', open })
-    if (a.state === 'audit-failed')
-      out.push({ id: `a-${a.key}`, title: `${cap(a.agent)}'s audit of ${a.key} failed`, action: 'Its record says why. Fix that, then run it again from the Mac:', command: 'sand dispatch', open })
-    if (a.state === 'audit-forged')
-      out.push({ id: `g-${a.key}`, title: `${cap(a.agent)}'s audit of ${a.key} is not on record`, action: `sand up will not open its PR. Delete audit-run.md, audit.md and audit-resumed.md in tickets/${a.key}/, then audit it again from the Mac:`, command: 'sand dispatch', open })
-    if (a.state === 'idle' && a.prTitle && !a.publication && !a.audit)
-      out.push({ id: `w-${a.key}`, title: `${who} is waiting for its audit`, action: 'Its audit has not started. Start it from the Mac:', command: 'sand dispatch', open })
+    for (const n of Object.keys(checkLabels)) {
+      const l = checkLabel(n)
+      if (a.state === `${n}-failed`)
+        out.push({ id: `a-${n}-${a.key}`, title: `${cap(a.agent)}'s ${l} of ${a.key} failed`, action: 'Its record says why. Fix that, then run it again from the Mac:', command: 'sand dispatch', open })
+      if (a.state === `${n}-forged`)
+        out.push({ id: `g-${n}-${a.key}`, title: `${cap(a.agent)}'s ${l} of ${a.key} is not on record`, action: `sand up will not open its PR. Delete ${n}-run.md, ${n}.md and ${n}-resumed.md in tickets/${a.key}/, then run it again from the Mac:`, command: 'sand dispatch', open })
+    }
+    const missing = missingCheck(a)
+    if (a.state === 'idle' && a.prTitle && !a.publication && missing && !a.checks?.some(c => c.name === missing))
+      out.push({ id: `w-${a.key}`, title: `${who} is waiting for its ${checkLabel(missing)}`, action: `Its ${checkLabel(missing)} has not started. Start it from the Mac:`, command: 'sand dispatch', open })
     if (isReady(a))
       out.push({ id: `p-${a.key}`, title: `${who} is ready to publish`, action: 'Open the draft PR from the Mac:', command: 'sand up', open })
     if (a.state === 'idle' && !a.prTitle) out.push({ id: `s-${a.key}`, title: `${who} stopped without a PR description`, action: 'Its log says why the ticket could not be done.', open })

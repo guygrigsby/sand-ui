@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { age, assignmentStatus, cap, dispatchError, isQuiet, isReady, question } from './status'
+import { age, assignmentStatus, cap, checkLabel, dispatchError, isQuiet, isReady, question } from './status'
 import type { Assignment, HelpRequest, LogLine, Run } from './types'
 import { act } from './api'
 import { Command } from './ui'
@@ -70,19 +70,19 @@ export default function Drawer({ assignment, run, log, onClose, docked }: {
             <pre className="prompt">{assignment.description || 'The ticket has no description.'}</pre>
           </details>
         )}
-        {assignment?.audit && (
-          <details>
-            <summary>Audit</summary>
+        {assignment?.checks?.map(c => (
+          <details key={c.name}>
+            <summary>{cap(checkLabel(c.name))}</summary>
             <dl>
-              <dt>Run</dt><dd className="mono">{assignment.audit.run}</dd>
-              {assignment.audit.startedAt && <><dt>Started</dt><dd>{age(assignment.audit.startedAt)} ago</dd></>}
-              <dt>Outcome</dt><dd>{assignment.audit.outcome ?? 'Still running'}</dd>
-              {assignment.audit.resumedRun && <><dt>Answered in</dt><dd className="mono">{assignment.audit.resumedRun === 'none' ? 'No session to resume' : assignment.audit.resumedRun}</dd></>}
+              <dt>Run</dt><dd className="mono">{c.run}</dd>
+              {c.startedAt && <><dt>Started</dt><dd>{age(c.startedAt)} ago</dd></>}
+              <dt>Outcome</dt><dd>{c.outcome ?? 'Still running'}</dd>
+              {c.resumedRun && <><dt>Answered in</dt><dd className="mono">{c.resumedRun === 'none' ? 'No session to resume' : c.resumedRun}</dd></>}
             </dl>
-            {assignment.audit.report && <pre className="prompt">{assignment.audit.report}</pre>}
-            <AuditInput key={assignment.audit.run} a={assignment} run={assignment.audit.run} />
+            {c.report && <pre className="prompt">{c.report}</pre>}
+            <CheckInput key={c.run} a={assignment} run={c.run} label={checkLabel(c.name)} />
           </details>
-        )}
+        ))}
         {assignment?.help?.map(h => (
           <details key={h.id}>
             <summary>Help: {h.id}</summary>
@@ -177,17 +177,17 @@ function Answer({ a, h }: { a: Assignment; h: HelpRequest }) {
   )
 }
 
-// AuditInput shows the commits and diff the audit read, fetched only when asked: a diff can run
-// to megabytes, and the board refetches on every change.
-function AuditInput({ a, run }: { a: Assignment; run: string }) {
+// CheckInput shows the commits and diff a branch check read, fetched only when asked: a diff can
+// run to megabytes, and the board refetches on every change.
+function CheckInput({ a, run, label }: { a: Assignment; run: string; label: string }) {
   const [input, setInput] = useState<{ commits: string; diff: string } | null>(null)
   const show = async () => {
     const [commits, diff] = await Promise.all(['commits.txt', 'diff.patch'].map(f =>
       fetch(`/api/runs/${a.owner}/${a.repo}/${run}/${f}`).then(r => r.ok ? r.text() : '').catch(() => '')))
     setInput({ commits, diff })
   }
-  if (!input) return <button type="button" className="quiet" onClick={show}>Show what the audit read</button>
-  if (!input.commits && !input.diff) return <p className="muted">Its run kept no diff. Audits started before sand kept one have none.</p>
+  if (!input) return <button type="button" className="quiet" onClick={show}>Show what the {label} read</button>
+  if (!input.commits && !input.diff) return <p className="muted">Its run kept no diff. Checks started before sand kept one have none.</p>
   return <>
     {input.commits && <pre className="prompt">{input.commits}</pre>}
     {input.diff && <pre className="prompt">{input.diff}</pre>}

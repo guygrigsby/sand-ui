@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -343,7 +344,7 @@ func TestAssignmentAudit(t *testing.T) {
 		if got[0].State != c.state {
 			t.Errorf("%s: state %q, want %q", c.name, got[0].State, c.state)
 		}
-		if au := got[0].Audit; c.markers["audit.md"] != "" && (au == nil || au.Report != "the report" || au.Run != auditID) {
+		if au := check(got[0], "audit"); c.markers["audit.md"] != "" && (au == nil || au.Report != "the report" || au.Run != auditID) {
 			t.Errorf("%s: audit %+v", c.name, au)
 		}
 	}
@@ -451,4 +452,74 @@ func TestAssignmentStuck(t *testing.T) {
 			t.Errorf("%s: dispatch error %+v", c.name, e)
 		}
 	}
+}
+
+// After the audit's findings are answered, an Opus peer review runs the same way. sand up opens
+// the PR only when both are answered by a resume run that finished, or by none.
+func TestAssignmentPeerReview(t *testing.T) {
+	const (
+		workID   = "20261201-100000-aaaaaa"
+		auditID  = "20261201-110000-bbbbbb"
+		resumeID = "20261201-120000-cccccc"
+		reviewID = "20261201-130000-dddddd"
+		answerID = "20261201-140000-eeeeee"
+	)
+	run := func(id, kind, state string) Run {
+		return Run{ID: id, Owner: "o", Repo: "r", Ticket: "PLAT-1", Kind: kind, State: state}
+	}
+	audited := map[string]string{"audit-run.md": "run: " + auditID, "audit.md": "outcome: done\nrun: " + auditID, "audit-resumed.md": "run: " + resumeID}
+	with := func(m map[string]string) map[string]string {
+		out := map[string]string{}
+		maps.Copy(out, audited)
+		maps.Copy(out, m)
+		return out
+	}
+	base := []Run{run(resumeID, "resume", "finished"), run(auditID, "audit", "finished"), run(workID, "work", "finished")}
+	for _, c := range []struct {
+		name    string
+		markers map[string]string
+		runs    []Run
+		state   string
+	}{
+		{"audit answered, no review yet", audited, base, "idle"},
+		{"audit resume stopped", audited, []Run{run(resumeID, "resume", "stopped"), base[1], base[2]}, "failed"},
+		{"review running", with(map[string]string{"peer-review-run.md": "run: " + reviewID}),
+			append([]Run{run(reviewID, "peer-review", "running")}, base...), "peer-reviewing"},
+		{"review failed", with(map[string]string{"peer-review-run.md": "run: " + reviewID, "peer-review.md": "outcome: failed\nrun: " + reviewID}),
+			append([]Run{run(reviewID, "peer-review", "finished")}, base...), "peer-review-failed"},
+		{"review in, not answered", with(map[string]string{"peer-review-run.md": "run: " + reviewID, "peer-review.md": "outcome: done\nrun: " + reviewID}),
+			append([]Run{run(reviewID, "peer-review", "finished")}, base...), "answering-peer-review"},
+		{"answering review", with(map[string]string{"peer-review-run.md": "run: " + reviewID, "peer-review.md": "outcome: done\nrun: " + reviewID, "peer-review-resumed.md": "run: " + answerID}),
+			append([]Run{run(answerID, "resume", "running"), run(reviewID, "peer-review", "finished")}, base...), "answering-peer-review"},
+		{"review answered", with(map[string]string{"peer-review-run.md": "run: " + reviewID, "peer-review.md": "outcome: done\nrun: " + reviewID, "peer-review-resumed.md": "run: " + answerID}),
+			append([]Run{run(answerID, "resume", "finished"), run(reviewID, "peer-review", "finished")}, base...), "idle"},
+		{"review from the audit run", with(map[string]string{"peer-review-run.md": "run: " + reviewID, "peer-review.md": "outcome: done\nrun: " + auditID, "peer-review-resumed.md": "run: none"}),
+			append([]Run{run(reviewID, "peer-review", "finished")}, base...), "peer-review-forged"},
+	} {
+		root := t.TempDir()
+		dir := filepath.Join(root, "o", "r", "tickets", "PLAT-1")
+		writeFile(t, filepath.Join(dir, "ticket.md"), "---\nkey: PLAT-1\nagent: baal\n---\n")
+		for name, fm := range c.markers {
+			writeFile(t, filepath.Join(dir, name), "---\n"+fm+"\n---\n\nthe report\n")
+		}
+		writeFile(t, filepath.Join(root, "o", "r", "runs", auditID, "log"), "AUDIT REPORT\n")
+		writeFile(t, filepath.Join(root, "o", "r", "runs", reviewID, "log"), `{"type":"result","result":"PEER REVIEW\nfine"}`+"\n")
+		got := Assignments(root, c.runs)
+		if got[0].State != c.state {
+			t.Errorf("%s: state %q, want %q", c.name, got[0].State, c.state)
+		}
+		if pr := check(got[0], "peer-review"); c.markers["peer-review.md"] != "" && (pr == nil || pr.Report != "the report") {
+			t.Errorf("%s: peer review %+v", c.name, pr)
+		}
+	}
+}
+
+// check is the assignment's branch check named name, or nil.
+func check(a Assignment, name string) *BranchCheck {
+	for i := range a.Checks {
+		if a.Checks[i].Name == name {
+			return &a.Checks[i]
+		}
+	}
+	return nil
 }
