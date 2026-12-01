@@ -28,11 +28,33 @@ type Refusal struct {
 
 func (r Refusal) Error() string { return r.Why }
 
-// stopUnit and units are systemd, replaced in tests.
+// stopUnit, units and unitTicket are systemd, replaced in tests.
 var (
-	stopUnit = systemctlStop
-	units    = Units
+	stopUnit   = systemctlStop
+	units      = Units
+	unitTicket = systemdTicket
 )
+
+// systemdTicket is the ticket key sand gave a unit when it started it, SAND_TICKET in the unit's
+// environment, or "" for a unit with none: a review, CI, description or issue run.
+func systemdTicket(unit string) string {
+	out, err := exec.Command("systemctl", "--user", "show", "-p", "Environment", "--value", "--", unit).Output()
+	if err != nil {
+		return ""
+	}
+	return environmentTicket(string(out))
+}
+
+// environmentTicket finds SAND_TICKET in systemd's Environment value, entries separated by spaces
+// and quoted when they hold one.
+func environmentTicket(env string) string {
+	for f := range strings.FieldsSeq(env) {
+		if k, ok := strings.CutPrefix(strings.Trim(f, `"`), "SAND_TICKET="); ok && ticketKey.MatchString(k) {
+			return k
+		}
+	}
+	return ""
+}
 
 func systemctlStop(unit string) error {
 	if out, err := exec.Command("systemctl", "--user", "stop", "--", unit).CombinedOutput(); err != nil {
@@ -77,23 +99,23 @@ func Withdraw(root, owner, repo, key, reason string) error {
 		return Refusal{http.StatusConflict, key + " is already withdrawn"}
 	}
 
-	// What is still going is systemd's to say, not end.md's: an agent can write its own end.md.
+	// Which runs are this assignment's is systemd's to say, not the agent's files: run.md's ticket
+	// and end.md can both be rewritten by the agent working the ticket. A run of it is a unit named
+	// the way sand names this repo's runs, still active, carrying the key sand gave it at start.
 	// With no answer from systemd nothing can be known stopped, so nothing is recorded.
 	up := units()
 	if up == nil {
 		return Refusal{http.StatusServiceUnavailable, "systemd could not be asked whether its runs are still going, so nothing was withdrawn"}
 	}
-	var running []Run
-	for _, r := range Runs(root, up) {
-		if r.Owner == owner && r.Repo == repo && r.Ticket == key && unitActive(up[r.Unit]) {
-			if !sandUnit(r.Unit, repo, r.ID) {
-				return Refusal{http.StatusConflict, fmt.Sprintf("run %s names its unit %q, which is not a name sand gives, so it was not stopped", r.ID, r.Unit)}
-			}
-			running = append(running, r)
+	var running []string
+	for unit, state := range up {
+		id, ok := strings.CutPrefix(unit, "sand-"+repo+"-")
+		if ok && sandUnit(unit, repo, id) && unitActive(state) && unitTicket(unit) == key {
+			running = append(running, unit)
 		}
 	}
-	for _, r := range running {
-		if err := stopUnit(r.Unit); err != nil {
+	for _, unit := range running {
+		if err := stopUnit(unit); err != nil {
 			return err
 		}
 	}

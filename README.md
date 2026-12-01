@@ -8,7 +8,8 @@ sand's tickets spec does. A run with no `end.md` is running while its systemd un
 when the unit is gone.
 
 It writes three things, and stops one. Withdrawing an agent from its inspector stops its run if one
-is going, `systemctl --user stop` of a unit named the way sand names its own and no other, then
+is going: a unit named the way sand names its own and carrying the ticket in its `SAND_TICKET`
+environment, which sand sets when it starts the unit and an agent cannot change. Then it
 writes `tickets/<KEY>/withdrawn.md` with your reason; the worktree and branch stay. A ticket still
 waiting in the inbox can be removed from its CSV, the other rows kept byte for byte. And it adds CSVs
 to the inbox: A Jira CSV dropped on the Tickets page is checked against the same rules

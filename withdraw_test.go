@@ -47,7 +47,10 @@ func TestWithdraw(t *testing.T) {
 	units = func() map[string]string {
 		return map[string]string{"sand-sand-20261201-000000-aaaaaa": "active", "sand-ui": "active"}
 	}
-	t.Cleanup(func() { stopUnit, units = systemctlStop, Units })
+	unitTicket = func(unit string) string {
+		return map[string]string{"sand-sand-20261201-000000-aaaaaa": "PLAT-1", "sand-ui": "PLAT-2"}[unit]
+	}
+	t.Cleanup(func() { stopUnit, units, unitTicket = systemctlStop, Units, systemdTicket })
 	srv := board(t, root)
 
 	if c, _ := post(t, srv.URL+"/api/withdraw/guygrigsby/sand/PLAT-1", "  "); c != 422 {
@@ -68,15 +71,14 @@ func TestWithdraw(t *testing.T) {
 		t.Errorf("withdrawn twice: %d, want 409", c)
 	}
 
+	// sand-ui carries PLAT-2's ticket in this fake, but it is not a name sand gives a run, so it
+	// is no run of PLAT-2's and is never stopped.
 	stopped = nil
-	if c, _ := post(t, srv.URL+"/api/withdraw/guygrigsby/sand/PLAT-2", "x"); c != 409 {
-		t.Errorf("foreign unit: %d, want 409", c)
+	if c, _ := post(t, srv.URL+"/api/withdraw/guygrigsby/sand/PLAT-2", "x"); c != 200 {
+		t.Errorf("PLAT-2: %d, want 200", c)
 	}
 	if len(stopped) != 0 {
 		t.Errorf("stopped a unit sand did not name: %v", stopped)
-	}
-	if _, err := os.Stat(filepath.Join(tickets, "PLAT-2", "withdrawn.md")); err == nil {
-		t.Error("recorded a withdrawal whose run was never stopped")
 	}
 	for _, path := range []string{"/api/withdraw/guygrigsby/sand/PLAT-9", "/api/withdraw/guygrigsby/sand/plat-1", "/api/withdraw/guygrigsby/nope/PLAT-1"} {
 		if c, _ := post(t, srv.URL+path, "x"); c == 200 {
@@ -121,40 +123,44 @@ func TestRemoveFromInbox(t *testing.T) {
 	}
 }
 
-// The review's ways round the stop: a run.md in one repo naming another repo's unit, systemd
-// that cannot be asked, and a live agent that wrote its own end.md.
-func TestWithdrawHoles(t *testing.T) {
+// Which runs to stop is systemd's answer, never the agent's files: the unit has to be named the way
+// sand names this repo's runs, and carry the ticket in the environment sand gave it. A run.md
+// naming a ticket, or another repo's unit, or an end.md saying it is done, changes nothing.
+func TestWithdrawAsksSystemd(t *testing.T) {
 	root := t.TempDir()
-	writeFile(t, filepath.Join(root, "o", "a", "tickets", "PLAT-1", "ticket.md"), "---\nkey: PLAT-1\nsummary: s\nagent: baal\n---\n")
-	writeFile(t, filepath.Join(root, "o", "a", "tickets", "PLAT-2", "ticket.md"), "---\nkey: PLAT-2\nsummary: s\nagent: hydra\n---\n")
-	writeFile(t, filepath.Join(root, "o", "a", "tickets", "PLAT-3", "ticket.md"), "---\nkey: PLAT-3\nsummary: s\nagent: golem\n---\n")
-	run := func(id, unit, ticket, end string) {
-		dir := filepath.Join(root, "o", "a", "runs", id)
-		writeFile(t, filepath.Join(dir, "run.md"), "---\nkind: work\nunit: "+unit+"\nticket: "+ticket+"\nstarted_at: 2026-12-01T00:00:00Z\n---\n\nwork\n")
-		if end != "" {
-			writeFile(t, filepath.Join(dir, "end.md"), "---\noutcome: "+end+"\nexit_code: 0\n---\n")
-		}
+	for _, k := range []string{"PLAT-1", "PLAT-2", "PLAT-3"} {
+		writeFile(t, filepath.Join(root, "o", "a", "tickets", k, "ticket.md"), "---\nkey: "+k+"\nsummary: s\nagent: baal\n---\n")
 	}
-	run("20261201-000000-aaaaaa", "sand-b-20261201-000000-aaaaaa", "PLAT-1", "")         // repo b's unit, filed under a
-	run("20261201-000001-bbbbbb", "sand-a@x-20261201-000001-bbbbbb", "PLAT-2", "")       // a template instance
-	run("20261201-000002-cccccc", "sand-a-20261201-000002-cccccc", "PLAT-3", "finished") // live, claims to be done
-	active := map[string]string{"sand-b-20261201-000000-aaaaaa": "active", "sand-a@x-20261201-000001-bbbbbb": "active", "sand-a-20261201-000002-cccccc": "active"}
+	// run.md says PLAT-1, but systemd says the unit works PLAT-3; it has written its own end.md too.
+	writeFile(t, filepath.Join(root, "o", "a", "runs", "20261201-000002-cccccc", "run.md"),
+		"---\nkind: work\nunit: sand-a-20261201-000002-cccccc\nticket: PLAT-1\n---\n\nwork\n")
+	writeFile(t, filepath.Join(root, "o", "a", "runs", "20261201-000002-cccccc", "end.md"), "---\noutcome: finished\n---\n")
+	active := map[string]string{
+		"sand-a-20261201-000002-cccccc":   "active", // works PLAT-3
+		"sand-b-20261201-000000-aaaaaa":   "active", // repo b's, carrying PLAT-1
+		"sand-a@x-20261201-000001-bbbbbb": "active", // a template instance carrying PLAT-2
+		"sand-a-20261201-000003-dddddd":   "inactive",
+		"sand-a-review":                   "active",
+	}
+	carries := map[string]string{"sand-a-20261201-000002-cccccc": "PLAT-3", "sand-b-20261201-000000-aaaaaa": "PLAT-1",
+		"sand-a@x-20261201-000001-bbbbbb": "PLAT-2", "sand-a-20261201-000003-dddddd": "PLAT-2", "sand-a-review": "PLAT-2"}
 	var stopped []string
 	stopUnit = func(unit string) error { stopped = append(stopped, unit); return nil }
 	units = func() map[string]string { return active }
-	t.Cleanup(func() { stopUnit, units = systemctlStop, Units })
+	unitTicket = func(unit string) string { return carries[unit] }
+	t.Cleanup(func() { stopUnit, units, unitTicket = systemctlStop, Units, systemdTicket })
 	srv := board(t, root)
 
 	for _, key := range []string{"PLAT-1", "PLAT-2"} {
-		if c, _ := post(t, srv.URL+"/api/withdraw/o/a/"+key, "x"); c != 409 {
-			t.Errorf("%s with a unit sand would not give this repo: %d, want 409", key, c)
+		if c, body := post(t, srv.URL+"/api/withdraw/o/a/"+key, "x"); c != 200 {
+			t.Errorf("%s: %d %s", key, c, body)
 		}
 	}
 	if len(stopped) != 0 {
-		t.Errorf("stopped %v", stopped)
+		t.Errorf("stopped %v for tickets with no run of this repo's going", stopped)
 	}
 	if c, body := post(t, srv.URL+"/api/withdraw/o/a/PLAT-3", "x"); c != 200 || len(stopped) != 1 || stopped[0] != "sand-a-20261201-000002-cccccc" {
-		t.Errorf("live run with a forged end.md: %d %s, stopped %v", c, body, stopped)
+		t.Errorf("PLAT-3: %d %s, stopped %v", c, body, stopped)
 	}
 
 	units = func() map[string]string { return nil }
@@ -164,6 +170,22 @@ func TestWithdrawHoles(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(root, "o", "a", "tickets", "PLAT-3", "withdrawn.md")); err == nil {
 		t.Error("recorded a withdrawal without asking systemd what runs")
+	}
+}
+
+// The ticket comes out of systemd's Environment value, among whatever else is in it.
+func TestEnvironmentTicket(t *testing.T) {
+	for env, want := range map[string]string{
+		"PATH=/usr/bin SAND_TICKET=PLAT-12": "PLAT-12",
+		`"X=a b" SAND_TICKET=OPS-3 HOME=/h`: "OPS-3",
+		"PATH=/usr/bin":                     "",
+		"SAND_TICKET=plat-1":                "",
+		"NOT_SAND_TICKET=PLAT-1":            "",
+		"":                                  "",
+	} {
+		if got := environmentTicket(env); got != want {
+			t.Errorf("%q: %q, want %q", env, got, want)
+		}
 	}
 }
 
