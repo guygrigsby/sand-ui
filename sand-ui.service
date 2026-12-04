@@ -1,0 +1,10 @@
+[Unit]
+Description=sand-ui: the agent runs sand started on this box
+
+[Service]
+ExecStart=@BIN@ @ARGS@
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=default.target
